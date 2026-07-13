@@ -1,0 +1,14 @@
+{
+  "id": "Umbraco.Community.Optionality",
+  "name": "Umbraco.Community.Optionality",
+  "version": "0.0.0",
+  "allowTelemetry": true,
+  "extensions": [
+    {
+      "name": "Umbraco Community Optionality Bundle",
+      "alias": "Umbraco.Community.Optionality.Bundle",
+      "type": "bundle",
+      "js": "/App_Plugins/UmbracoCommunityOptionality/umbraco-community-optionality.js"
+    }
+  ]
+}
