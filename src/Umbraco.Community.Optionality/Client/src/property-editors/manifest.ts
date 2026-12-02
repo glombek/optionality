@@ -1,0 +1,46 @@
+import type { ManifestPropertyEditorSchema, ManifestPropertyEditorUi } from "@umbraco-cms/backoffice/property-editor";
+
+export const manifests: Array<ManifestPropertyEditorSchema | ManifestPropertyEditorUi> = [
+  {
+    type: "propertyEditorSchema",
+    alias: "Umbraco.Community.Optionality",
+    name: "Optionality",
+    meta: {
+      defaultPropertyEditorUiAlias: "Umbraco.Community.Optionality.PropertyEditorUi",
+    },
+  },
+  {
+    type: "propertyEditorUi",
+    alias: "Umbraco.Community.Optionality.PropertyEditorUi",
+    name: "Optionality",
+    element: () => import("./property-editor/optionality-property-editor.element.js"),
+    meta: {
+      label: "Optionality",
+      icon: "icon-checkbox",
+      group: "common",
+      propertyEditorSchemaAlias: "Umbraco.Community.Optionality",
+      supportsReadOnly: true,
+      settings: {
+        properties: [
+          {
+            label: "Data Type",
+            description: "Pick the existing Data Type to wrap and make optional.",
+            alias: "innerDataTypeKey",
+            propertyEditorUiAlias: "Umbraco.Community.Optionality.ConfigEditor",
+          },
+        ],
+      },
+    },
+  },
+  {
+    type: "propertyEditorUi",
+    alias: "Umbraco.Community.Optionality.ConfigEditor",
+    name: "Optionality Data Type Picker",
+    element: () => import("./config-editor/optionality-config-editor.element.js"),
+    meta: {
+      label: "Optionality: Data Type Picker",
+      icon: "icon-autofill",
+      group: "common",
+    },
+  },
+];
