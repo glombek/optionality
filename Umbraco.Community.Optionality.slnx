@@ -3,4 +3,7 @@
     <Project Path="src/Umbraco.Community.Optionality.Demo/Umbraco.Community.Optionality.Demo.csproj" />
     <Project Path="src/Umbraco.Community.Optionality/Umbraco.Community.Optionality.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Umbraco.Community.Optionality.Tests/Umbraco.Community.Optionality.Tests.csproj" />
+  </Folder>
 </Solution>

@@ -202,10 +202,9 @@ public class DemoSiteSeeder(
 
         contentService.Save(page);
 
-        // Picks the page itself, so the content picker has something to show. Stored as the key, as
-        // the backoffice editor sends it: Optionality doesn't yet convert values through the wrapped
-        // editor's value editor (#2), which would store the UDI that the picker normally saves.
-        page.SetValue("optionalContentPicker", Envelope(true, page.Key.ToString()));
+        // Picks the page itself, so the content picker has something to show. Values set here are
+        // stored as-is, so this is the UDI the Content Picker's value editor saves.
+        page.SetValue("optionalContentPicker", Envelope(true, Udi.Create(UmbracoConstants.UdiEntityType.Document, page.Key).ToString()));
         contentService.Save(page);
         contentService.Publish(page, ["*"]);
         logger.LogInformation("Created the Optionality demo page");
