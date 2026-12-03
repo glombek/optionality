@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Umbraco.Cms.Core.Models.PublishedContent;
 using Umbraco.Cms.Core.PropertyEditors;
+using Microsoft.Extensions.Logging;
 using Umbraco.Cms.Core.Services;
 
 namespace Umbraco.Community.Optionality.PropertyEditors;
@@ -13,21 +14,26 @@ public class OptionalityValueConverter : PropertyValueConverterBase
     private readonly IDataTypeService _dataTypeService;
     private readonly IPublishedContentTypeFactory _contentTypeFactory;
     private readonly PropertyValueConverterCollection _converters;
+    private readonly ILogger<OptionalityValueConverter> _logger;
 
-    // Keyed by the outer property's own data type id. Resolved once per data type and reused;
-    // if a Data Type's wrapped inner editor is changed, the site needs restarting for this to pick it up
-    // (matches Umbraco's own PublishedDataType immutability model - see its class remarks).
+    // Keyed by the outer property's own Data Type id. Cleared whenever any Data Type changes
+    // (see OptionalityDataTypeChanges), so a new wrapped Data Type is picked up without a restart.
     private readonly ConcurrentDictionary<int, (IPublishedPropertyType? Inner, IPropertyValueConverter? Converter)> _innerCache = new();
 
     public OptionalityValueConverter(
         IDataTypeService dataTypeService,
         IPublishedContentTypeFactory contentTypeFactory,
-        PropertyValueConverterCollection converters)
+        PropertyValueConverterCollection converters,
+        ILogger<OptionalityValueConverter> logger)
     {
         _dataTypeService = dataTypeService;
         _contentTypeFactory = contentTypeFactory;
         _converters = converters;
+        _logger = logger;
     }
+
+    /// <summary>Forgets every resolved wrapped Data Type, so the next conversion looks them up again.</summary>
+    public void ClearCache() => _innerCache.Clear();
 
     public override bool IsConverter(IPublishedPropertyType propertyType) =>
         propertyType.EditorAlias == Constants.PropertyEditors.OptionalityAlias;
@@ -92,9 +98,15 @@ public class OptionalityValueConverter : PropertyValueConverterBase
             var result = innerConverter.ConvertIntermediateToObject(owner, inner, referenceCacheLevel, innerInter, preview);
             return Activator.CreateInstance(optionalType, true, result ?? GetDefault(innerType));
         }
-        catch
+        catch (Exception ex)
         {
-            // The wrapped Data Type may have changed since this value was saved (see README "Changing the wrapped Data Type").
+            // Usually a value saved under a different wrapped Data Type (see README "Changing the wrapped
+            // Data Type"). It's still set, so report it as set, with the wrapped type's default value.
+            _logger.LogWarning(
+                ex,
+                "Couldn't convert the Optionality value of {Alias} on {Owner} with its wrapped Data Type; using the default value",
+                propertyType.Alias,
+                owner.Key);
             return Activator.CreateInstance(optionalType, true, GetDefault(innerType));
         }
     }
