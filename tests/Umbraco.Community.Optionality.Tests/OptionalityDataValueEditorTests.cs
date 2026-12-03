@@ -33,6 +33,8 @@ public class OptionalityDataValueEditorTests
     {
         public object? LastCurrentValue { get; private set; }
 
+        public object? LastEditorValue { get; private set; }
+
         /// <summary>Like an editor-specific validator (e.g. Numeric's min/max): rejects "bad".</summary>
         public sealed class RejectsBad : IValueValidator
         {
@@ -44,6 +46,7 @@ public class OptionalityDataValueEditorTests
         public override object? FromEditor(ContentPropertyData editorValue, object? currentValue)
         {
             LastCurrentValue = currentValue;
+            LastEditorValue = editorValue.Value;
             return editorValue.Value switch
             {
                 string key => $"umb://document/{Guid.Parse(key):N}",
@@ -257,5 +260,18 @@ public class OptionalityDataValueEditorTests
         Assert.Single(Validate(Set("abc"), format: "^[0-9]+$"));
         Assert.Empty(Validate(Set("123"), format: "^[0-9]+$"));
         Assert.Empty(Validate(Unset("abc"), format: "^[0-9]+$"));
+    }
+
+    [Fact]
+    public void FromEditor_WholeNumbersReachTheWrappedEditorAsWholeNumbers()
+    {
+        var editor = CreateEditor();
+        object? received = null;
+        var capture = new ContentPropertyData(new JsonObject { ["hasValue"] = true, ["value"] = 42 }, Configuration);
+
+        editor.FromEditor(capture, null);
+        received = _inner.LastEditorValue;
+
+        Assert.IsType<long>(received);
     }
 }
