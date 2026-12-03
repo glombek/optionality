@@ -254,7 +254,11 @@ public class OptionalityDataValueEditor : DataValueEditor, IDataValueReference, 
             JsonValueKind.String => value.GetValue<string>(),
             JsonValueKind.True => true,
             JsonValueKind.False => false,
-            JsonValueKind.Number => value.TryGetValue(out long l) ? l : decimal.Parse(value.ToJsonString(), CultureInfo.InvariantCulture),
+            // Whole numbers as long, others as decimal. Parsed from the text, as a JsonValue made from
+            // an int won't give itself up as a long; boxed separately, as a conditional would widen to decimal.
+            JsonValueKind.Number => long.TryParse(value.ToJsonString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out long l)
+                ? (object)l
+                : decimal.Parse(value.ToJsonString(), NumberStyles.Float, CultureInfo.InvariantCulture),
             _ => null,
         };
     }
