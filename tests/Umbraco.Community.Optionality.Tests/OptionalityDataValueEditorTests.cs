@@ -4,6 +4,8 @@ using Umbraco.Cms.Core;
 using Umbraco.Cms.Core.IO;
 using Umbraco.Cms.Core.Models;
 using Umbraco.Cms.Core.Models.Editors;
+using Umbraco.Cms.Core.Models.Validation;
+using System.ComponentModel.DataAnnotations;
 using Umbraco.Cms.Core.PropertyEditors;
 using Umbraco.Cms.Core.Serialization;
 using Umbraco.Cms.Core.Services;
@@ -30,6 +32,14 @@ public class OptionalityDataValueEditorTests
             IDataValueReference, IDataValueTags
     {
         public object? LastCurrentValue { get; private set; }
+
+        /// <summary>Like an editor-specific validator (e.g. Numeric's min/max): rejects "bad".</summary>
+        public sealed class RejectsBad : IValueValidator
+        {
+            public IEnumerable<ValidationResult> Validate(object? value, string? valueType, object? dataTypeConfiguration, PropertyValidationContext validationContext) =>
+                Equals(value, "bad") ? [new ValidationResult("Not allowed", ["value"])] : [];
+        }
+
 
         public override object? FromEditor(ContentPropertyData editorValue, object? currentValue)
         {
@@ -59,6 +69,7 @@ public class OptionalityDataValueEditorTests
     private OptionalityDataValueEditor CreateEditor(string innerValueType = ValueTypes.String)
     {
         _inner = new PickerLikeEditor(_shortStringHelper, innerValueType);
+        _inner.Validators.Add(new PickerLikeEditor.RejectsBad());
 
         IDataEditor innerDataEditor = Substitute.For<IDataEditor>();
         innerDataEditor.GetValueEditor(Arg.Any<object?>()).Returns(_inner);
@@ -210,5 +221,41 @@ public class OptionalityDataValueEditorTests
     public void FromEditor_NoValue_StoresNothing()
     {
         Assert.Null(CreateEditor().FromEditor(new ContentPropertyData(null, Configuration), null));
+    }
+
+    private static string Set(string value) => new JsonObject { ["hasValue"] = true, ["value"] = value }.ToJsonString();
+
+    private static string Unset(string value) => new JsonObject { ["hasValue"] = false, ["value"] = value }.ToJsonString();
+
+    private IEnumerable<ValidationResult> Validate(string value, bool required = false, string? format = null)
+    {
+        OptionalityDataValueEditor editor = CreateEditor();
+        editor.ConfigurationObject = Configuration;
+        return editor.Validate(JsonNode.Parse(value), required, format, PropertyValidationContext.Empty());
+    }
+
+    [Fact]
+    public void Validate_RunsTheWrappedEditorsValidators_OnlyWhenSet()
+    {
+        Assert.Single(Validate(Set("bad")));
+        Assert.Empty(Validate(Set("good")));
+        Assert.Empty(Validate(Unset("bad")));
+    }
+
+    [Fact]
+    public void Validate_Mandatory_AppliesToTheInnerValue_OnlyWhenSet()
+    {
+        Assert.Single(Validate(Set(""), required: true));
+        Assert.Empty(Validate(Set("something"), required: true));
+        // Not set is always valid: choosing "no value" is the point of Optionality.
+        Assert.Empty(Validate(Unset(""), required: true));
+    }
+
+    [Fact]
+    public void Validate_Regex_AppliesToTheInnerValue_OnlyWhenSet()
+    {
+        Assert.Single(Validate(Set("abc"), format: "^[0-9]+$"));
+        Assert.Empty(Validate(Set("123"), format: "^[0-9]+$"));
+        Assert.Empty(Validate(Unset("abc"), format: "^[0-9]+$"));
     }
 }

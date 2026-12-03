@@ -1,10 +1,13 @@
+using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Umbraco.Cms.Core.IO;
 using Umbraco.Cms.Core.Models;
 using Umbraco.Cms.Core.Models.Editors;
+using Umbraco.Cms.Core.Models.Validation;
 using Umbraco.Cms.Core.PropertyEditors;
+using Umbraco.Cms.Core.PropertyEditors.Validators;
 using Umbraco.Cms.Core.Serialization;
 using Umbraco.Cms.Core.Services;
 using Umbraco.Cms.Core.Strings;
@@ -45,6 +48,7 @@ public class OptionalityDataValueEditor : DataValueEditor, IDataValueReference, 
     {
         _dataTypeService = dataTypeService;
         _shortStringHelper = shortStringHelper;
+        Validators.Add(new WrappedEditorValidator(this));
     }
 
     /// <summary>A wrapped Data Type and its value editor, or null if it's not set or has been deleted.</summary>
@@ -116,6 +120,62 @@ public class OptionalityDataValueEditor : DataValueEditor, IDataValueReference, 
         innerProperty.SetValue(storedInner, culture, segment);
 
         return EditorValue(hasValue, inner.Editor.ToEditor(innerProperty, culture, segment));
+    }
+
+    // Validation: DataValueEditor.Validate isn't virtual, so Optionality plugs in through its
+    // validators. All of them check the inner value, and only when "Has value" is on: an unset value
+    // is always valid (that's what Optionality is for), and a kept draft value isn't checked.
+
+    /// <summary>The property's Mandatory setting, applied to the inner value.</summary>
+    public override IValueRequiredValidator RequiredValidator => new InnerRequiredValidator();
+
+    /// <summary>The property's regex setting, applied to the inner value.</summary>
+    public override IValueFormatValidator FormatValidator => new InnerFormatValidator();
+
+    /// <summary>The editor value when "Has value" is on, as the wrapped editor receives it; otherwise nothing to validate.</summary>
+    private static bool TryGetSetValue(object? value, out object? innerValue)
+    {
+        JsonObject? envelope = ToJsonObject(value);
+        innerValue = envelope is not null ? FromJsonNode(envelope[ValueKey]) : null;
+        return envelope?[HasValueKey]?.GetValueKind() == JsonValueKind.True;
+    }
+
+    private static (string? Text, string ValueType) AsText(object? innerValue) => innerValue switch
+    {
+        JsonNode node => (node.ToJsonString(), ValueTypes.Json),
+        null => (null, ValueTypes.String),
+        _ => (Convert.ToString(innerValue, CultureInfo.InvariantCulture), ValueTypes.String),
+    };
+
+    private sealed class InnerRequiredValidator : IValueRequiredValidator
+    {
+        public IEnumerable<ValidationResult> ValidateRequired(object? value, string? valueType)
+        {
+            if (!TryGetSetValue(value, out object? innerValue))
+            {
+                return [];
+            }
+
+            (string? text, string innerValueType) = AsText(innerValue);
+            return new RequiredValidator().ValidateRequired(text, innerValueType);
+        }
+    }
+
+    private sealed class InnerFormatValidator : IValueFormatValidator
+    {
+        public IEnumerable<ValidationResult> ValidateFormat(object? value, string? valueType, string format) =>
+            TryGetSetValue(value, out object? innerValue)
+                ? new RegexValidator().ValidateFormat(AsText(innerValue).Text, ValueTypes.String, format)
+                : [];
+    }
+
+    /// <summary>The wrapped Data Type's own validation, e.g. a Numeric's min/max or an Email's format.</summary>
+    private sealed class WrappedEditorValidator(OptionalityDataValueEditor owner) : IValueValidator
+    {
+        public IEnumerable<ValidationResult> Validate(object? value, string? valueType, object? dataTypeConfiguration, PropertyValidationContext validationContext) =>
+            TryGetSetValue(value, out object? innerValue) && owner.InnerFor(dataTypeConfiguration) is { } inner
+                ? inner.Editor.Validate(innerValue, false, null, validationContext)
+                : [];
     }
 
     public IEnumerable<UmbracoEntityReference> GetReferences(object? value)
