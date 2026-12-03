@@ -72,11 +72,18 @@ public class OptionalityDataValueEditor : DataValueEditor, IDataValueReference, 
 
     public override object? FromEditor(ContentPropertyData editorValue, object? currentValue)
     {
-        JsonObject? envelope = ToJsonObject(editorValue.Value);
-        if (envelope is null)
+        if (editorValue.Value is null)
         {
             return null;
         }
+
+        // Callers that don't know about Optionality (e.g. an import, or the API with a plain value)
+        // send the wrapped editor's value on its own: treat it as set, as for values saved before the switch.
+        JsonObject envelope = TryGetEnvelope(editorValue.Value) ?? new JsonObject
+        {
+            [HasValueKey] = IsSet(editorValue.Value),
+            [ValueKey] = ToNode(editorValue.Value),
+        };
 
         bool hasValue = envelope[HasValueKey]?.GetValueKind() == JsonValueKind.True;
         object? editorInner = FromJsonNode(envelope[ValueKey]);
@@ -142,12 +149,15 @@ public class OptionalityDataValueEditor : DataValueEditor, IDataValueReference, 
 
     /// <summary>Reads a stored envelope, returning the inner value in the form the wrapped editor stores
     /// it in: text for JSON-valued editors (as they'd read it from the database), otherwise a scalar.</summary>
+    /// <remarks>
+    /// A stored value that isn't an envelope was saved before the property was switched to Optionality.
+    /// It's read as set (unless it's empty) with the value as it is, so switching doesn't lose content.
+    /// </remarks>
     internal static (bool HasValue, object? Value) ReadStored(object? stored)
     {
-        JsonObject? envelope = ToJsonObject(stored);
-        if (envelope is null)
+        if (TryGetEnvelope(stored) is not { } envelope)
         {
-            return (false, null);
+            return (IsSet(stored), stored);
         }
 
         bool hasValue = envelope[HasValueKey]?.GetValueKind() == JsonValueKind.True;
@@ -201,9 +211,31 @@ public class OptionalityDataValueEditor : DataValueEditor, IDataValueReference, 
         return envelope.ToJsonString();
     }
 
+    /// <summary>The value as an Optionality envelope, or null if it isn't one (no boolean <c>hasValue</c>).</summary>
+    private static JsonObject? TryGetEnvelope(object? value) =>
+        ToJsonObject(value) is { } obj && obj[HasValueKey]?.GetValueKind() is JsonValueKind.True or JsonValueKind.False ? obj : null;
+
+    /// <summary>Whether a value saved without Optionality counts as set: anything but null or empty text.</summary>
+    private static bool IsSet(object? value) => value switch
+    {
+        null => false,
+        string text => !string.IsNullOrWhiteSpace(text),
+        JsonValue json when json.GetValueKind() == JsonValueKind.String => !string.IsNullOrWhiteSpace(json.GetValue<string>()),
+        JsonValue json => json.GetValueKind() != JsonValueKind.Null,
+        _ => true,
+    };
+
+    private static JsonNode? ToNode(object? value) => value switch
+    {
+        null => null,
+        JsonNode node => node.DeepClone(),
+        JsonElement element => JsonNode.Parse(element.GetRawText()),
+        _ => JsonSerializer.SerializeToNode(value),
+    };
+
     /// <summary>The wrapped Data Type recorded in a stored envelope, if any.</summary>
     internal static Guid? ReadDataTypeKey(object? stored) =>
-        ToJsonObject(stored)?[DataTypeKey] is JsonValue key && key.TryGetValue(out string? text) && Guid.TryParse(text, out Guid guid)
+        TryGetEnvelope(stored)?[DataTypeKey] is JsonValue key && key.TryGetValue(out string? text) && Guid.TryParse(text, out Guid guid)
             ? guid
             : null;
 
