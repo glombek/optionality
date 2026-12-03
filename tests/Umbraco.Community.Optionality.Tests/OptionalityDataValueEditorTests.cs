@@ -31,9 +31,12 @@ public class OptionalityDataValueEditorTests
     {
         public object? LastCurrentValue { get; private set; }
 
+        public object? LastEditorValue { get; private set; }
+
         public override object? FromEditor(ContentPropertyData editorValue, object? currentValue)
         {
             LastCurrentValue = currentValue;
+            LastEditorValue = editorValue.Value;
             return editorValue.Value switch
             {
                 string key => $"umb://document/{Guid.Parse(key):N}",
@@ -264,5 +267,18 @@ public class OptionalityDataValueEditorTests
 
         Assert.True(envelope["hasValue"]!.GetValue<bool>());
         Assert.Equal($"umb://document/{PickedKey:N}", envelope["value"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void FromEditor_WholeNumbersReachTheWrappedEditorAsWholeNumbers()
+    {
+        var editor = CreateEditor();
+        object? received = null;
+        var capture = new ContentPropertyData(new JsonObject { ["hasValue"] = true, ["value"] = 42 }, Configuration);
+
+        editor.FromEditor(capture, null);
+        received = _inner.LastEditorValue;
+
+        Assert.IsType<long>(received);
     }
 }
