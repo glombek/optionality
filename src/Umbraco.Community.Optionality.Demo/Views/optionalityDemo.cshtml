@@ -2,6 +2,7 @@
 @using Umbraco.Cms.Core.Models
 @using Umbraco.Cms.Core.Models.Blocks
 @using Umbraco.Cms.Core.Strings
+@using Umbraco.Community.Optionality.PropertyEditors
 @inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage
 @{
     Layout = null;
@@ -87,5 +88,32 @@
             }
         </tbody>
     </table>
+
+    @if (Model is OptionalityDemo demo)
+    {
+        <h2>Using <code>Optional&lt;T&gt;</code></h2>
+        <table>
+            <tr>
+                <td><code>demo.OptionalTextstring.HasValue ? demo.OptionalTextstring.Value : demo.Name</code><br /><span class="type">An override: set (even if empty) wins, otherwise fall back</span></td>
+                <td>"@(demo.OptionalTextstring.HasValue ? demo.OptionalTextstring.Value : demo.Name)"</td>
+            </tr>
+            <tr>
+                <td><code>demo.OptionalTextarea.GetValueOrDefault("(not set)")</code></td>
+                <td>@demo.OptionalTextarea.GetValueOrDefault("(not set)")</td>
+            </tr>
+            <tr>
+                <td><code>demo.OptionalInteger.Map(i =&gt; i + 1)</code></td>
+                <td>@(demo.OptionalInteger.Map(i => i + 1))</td>
+            </tr>
+            <tr>
+                <td><code>Model.Value&lt;Optional&lt;int&gt;&gt;("optionalInteger")</code><br /><span class="type">Without Models Builder</span></td>
+                <td>HasValue = @(Model.Value<Optional<int>>("optionalInteger").HasValue), Value = @(Model.Value<Optional<int>>("optionalInteger").Value)</td>
+            </tr>
+            <tr>
+                <td><code>@@demo.OptionalTextarea</code><br /><span class="type">Writes nothing when not set</span></td>
+                <td>"@demo.OptionalTextarea"</td>
+            </tr>
+        </table>
+    }
 </body>
 </html>
