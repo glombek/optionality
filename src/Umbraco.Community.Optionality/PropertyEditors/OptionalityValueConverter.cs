@@ -51,19 +51,9 @@ public class OptionalityValueConverter : PropertyValueConverterBase
 
     public override object? ConvertSourceToIntermediate(IPublishedElement owner, IPublishedPropertyType propertyType, object? source, bool preview)
     {
-        if (source is not string raw || string.IsNullOrWhiteSpace(raw))
-        {
-            return null;
-        }
-
-        try
-        {
-            return JsonSerializer.Deserialize<OptionalityEnvelope>(raw);
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
+        // Also reads values saved before the property was switched to Optionality (see README).
+        (bool hasValue, object? value) = OptionalityDataValueEditor.ReadStored(source);
+        return new OptionalityEnvelope(hasValue, value);
     }
 
     public override object? ConvertIntermediateToObject(
@@ -87,7 +77,7 @@ public class OptionalityValueConverter : PropertyValueConverterBase
 
         try
         {
-            var rawInnerSource = ToRawSourceValue(envelope.Value);
+            var rawInnerSource = envelope.Value;
             var innerInter = innerConverter.ConvertSourceToIntermediate(owner, inner, rawInnerSource, preview);
             var result = innerConverter.ConvertIntermediateToObject(owner, inner, referenceCacheLevel, innerInter, preview);
             return Activator.CreateInstance(optionalType, true, result ?? GetDefault(innerType));
@@ -127,25 +117,6 @@ public class OptionalityValueConverter : PropertyValueConverterBase
 
     private static object? GetDefault(Type type) => type.IsValueType ? Activator.CreateInstance(type) : null;
 
-    // Maps the envelope's JSON-encoded inner value back to the CLR shape the inner editor's own
-    // converter expects as "source" (i.e. what it would normally read from raw DB storage):
-    // scalars stay scalars, objects/arrays are re-serialized to their JSON text form.
-    private static object? ToRawSourceValue(JsonElement value) => value.ValueKind switch
-    {
-        JsonValueKind.String => value.GetString(),
-        JsonValueKind.Number => value.TryGetInt64(out var l) ? l : value.GetDecimal(),
-        JsonValueKind.True => true,
-        JsonValueKind.False => false,
-        JsonValueKind.Object or JsonValueKind.Array => value.GetRawText(),
-        _ => null,
-    };
-
-    private class OptionalityEnvelope
-    {
-        [JsonPropertyName("hasValue")]
-        public bool HasValue { get; set; }
-
-        [JsonPropertyName("value")]
-        public JsonElement Value { get; set; }
-    }
+    /// <summary>A stored value: whether it's set, and the wrapped editor's value in its stored form.</summary>
+    private sealed record OptionalityEnvelope(bool HasValue, object? Value);
 }

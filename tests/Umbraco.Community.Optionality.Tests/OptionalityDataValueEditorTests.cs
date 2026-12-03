@@ -211,4 +211,58 @@ public class OptionalityDataValueEditorTests
     {
         Assert.Null(CreateEditor().FromEditor(new ContentPropertyData(null, Configuration), null));
     }
+
+    [Theory]
+    [InlineData("Some text", true)]
+    [InlineData("", false)]
+    [InlineData("   ", false)]
+    [InlineData("[\"umb://document/abc\"]", true)]
+    [InlineData("{\"markup\":\"<p>Hi</p>\"}", true)]
+    public void ReadStored_AValueSavedBeforeSwitchingToOptionality_IsReadAsIs(string stored, bool expectedHasValue)
+    {
+        (bool hasValue, object? value) = OptionalityDataValueEditor.ReadStored(stored);
+
+        Assert.Equal(expectedHasValue, hasValue);
+        Assert.Equal(stored, value);
+    }
+
+    [Fact]
+    public void ReadStored_ScalarsSavedBeforeSwitching_AreSet()
+    {
+        Assert.Equal((true, (object?)42), OptionalityDataValueEditor.ReadStored(42));
+        Assert.Equal((true, (object?)1.5m), OptionalityDataValueEditor.ReadStored(1.5m));
+        Assert.Equal((false, (object?)null), OptionalityDataValueEditor.ReadStored(null));
+    }
+
+    [Fact]
+    public void ReadStored_AnEnvelope_IsStillReadAsAnEnvelope()
+    {
+        Assert.Equal((false, (object?)"draft"), OptionalityDataValueEditor.ReadStored("""{"hasValue":false,"value":"draft"}"""));
+        Assert.Equal((true, (object?)"[1,2]"), OptionalityDataValueEditor.ReadStored("""{"hasValue":true,"value":[1,2]}"""));
+    }
+
+    [Fact]
+    public void ToEditor_AValueSavedBeforeSwitching_IsShownAsSet()
+    {
+        var editor = CreateEditor();
+        IDataType outer = _dataTypeService.GetAsync(OuterKey).GetAwaiter().GetResult()!;
+        var property = new Property(new PropertyType(_shortStringHelper, outer, "picker") { DataTypeKey = OuterKey });
+        property.SetValue($"umb://document/{PickedKey:N}");
+
+        var value = Assert.IsType<Dictionary<string, object?>>(editor.ToEditor(property));
+
+        Assert.Equal(true, value["hasValue"]);
+        Assert.Equal(PickedKey.ToString(), value["value"]);
+    }
+
+    [Fact]
+    public void FromEditor_APlainValue_IsStoredAsSet()
+    {
+        var editor = CreateEditor();
+
+        JsonObject envelope = Parse(editor.FromEditor(new ContentPropertyData(PickedKey.ToString(), Configuration), null));
+
+        Assert.True(envelope["hasValue"]!.GetValue<bool>());
+        Assert.Equal($"umb://document/{PickedKey:N}", envelope["value"]!.GetValue<string>());
+    }
 }

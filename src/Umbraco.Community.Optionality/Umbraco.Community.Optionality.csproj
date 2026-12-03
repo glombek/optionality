@@ -17,6 +17,10 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Umbraco.Community.Optionality.Tests" />
+  </ItemGroup>
+
   <!-- Central package management - no versions -->
   <ItemGroup>
     <PackageReference Include="Umbraco.Cms.Api.Common" />
