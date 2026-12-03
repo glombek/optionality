@@ -4,11 +4,12 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Umbraco.Cms.Core.Models.PublishedContent;
 using Umbraco.Cms.Core.PropertyEditors;
+using Umbraco.Cms.Core.PropertyEditors.DeliveryApi;
 using Umbraco.Cms.Core.Services;
 
 namespace Umbraco.Community.Optionality.PropertyEditors;
 
-public class OptionalityValueConverter : PropertyValueConverterBase
+public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryApiPropertyValueConverter
 {
     private readonly IDataTypeService _dataTypeService;
     private readonly IPublishedContentTypeFactory _contentTypeFactory;
@@ -99,6 +100,51 @@ public class OptionalityValueConverter : PropertyValueConverterBase
         }
     }
 
+    // Content Delivery API: always { "hasValue": bool, "value": … }, so a headless client can tell
+    // "not set" from an empty value, which a plain null couldn't. An unset value's kept draft isn't
+    // exposed. The value is the wrapped Data Type's own Delivery API output, via the inner property
+    // type, so Umbraco's choice of converter, and expansion of pickers and blocks, apply as usual.
+
+    public PropertyCacheLevel GetDeliveryApiPropertyCacheLevel(IPublishedPropertyType propertyType) =>
+        ResolveInner(propertyType).Inner?.DeliveryApiCacheLevel ?? PropertyCacheLevel.Element;
+
+    public PropertyCacheLevel GetDeliveryApiPropertyCacheLevelForExpansion(IPublishedPropertyType propertyType) =>
+        ResolveInner(propertyType).Inner?.DeliveryApiCacheLevelForExpansion ?? PropertyCacheLevel.Element;
+
+    public Type GetDeliveryApiPropertyValueType(IPublishedPropertyType propertyType) => typeof(OptionalityDeliveryApiValue);
+
+    public object? ConvertIntermediateToDeliveryApiObject(
+        IPublishedElement owner,
+        IPublishedPropertyType propertyType,
+        PropertyCacheLevel referenceCacheLevel,
+        object? inter,
+        bool preview,
+        bool expanding)
+    {
+        var envelope = inter as OptionalityEnvelope;
+        if (envelope is null || !envelope.HasValue)
+        {
+            return new OptionalityDeliveryApiValue(false, null);
+        }
+
+        var (inner, _) = ResolveInner(propertyType);
+        if (inner is null)
+        {
+            return new OptionalityDeliveryApiValue(true, null);
+        }
+
+        try
+        {
+            var innerInter = inner.ConvertSourceToInter(owner, ToRawSourceValue(envelope.Value), preview);
+            return new OptionalityDeliveryApiValue(true, inner.ConvertInterToDeliveryApiObject(owner, referenceCacheLevel, innerInter, preview, expanding));
+        }
+        catch
+        {
+            // As for Razor: still set, but with no value the wrapped Data Type could read.
+            return new OptionalityDeliveryApiValue(true, null);
+        }
+    }
+
     private (IPublishedPropertyType? Inner, IPropertyValueConverter? Converter) ResolveInner(IPublishedPropertyType propertyType)
     {
         var dataTypeId = propertyType.DataType.Id;
@@ -149,3 +195,8 @@ public class OptionalityValueConverter : PropertyValueConverterBase
         public JsonElement Value { get; set; }
     }
 }
+
+/// <summary>An Optionality property's value in the Content Delivery API.</summary>
+/// <param name="HasValue">Whether a value has been set (as opposed to left unset).</param>
+/// <param name="Value">The wrapped Data Type's Delivery API value, or null when not set.</param>
+public record OptionalityDeliveryApiValue(bool HasValue, object? Value);
