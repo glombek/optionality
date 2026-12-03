@@ -133,7 +133,8 @@ public class OptionalityValueConverter : PropertyValueConverterBase
     private static object? ToRawSourceValue(JsonElement value) => value.ValueKind switch
     {
         JsonValueKind.String => value.GetString(),
-        JsonValueKind.Number => value.TryGetInt64(out var l) ? l : value.GetDecimal(),
+        // Boxed separately: as one conditional expression, a long would be widened to decimal.
+        JsonValueKind.Number => value.TryGetInt64(out var l) ? (object)l : value.GetDecimal(),
         JsonValueKind.True => true,
         JsonValueKind.False => false,
         JsonValueKind.Object or JsonValueKind.Array => value.GetRawText(),
