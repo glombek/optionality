@@ -1,4 +1,4 @@
-import { html, customElement, property, state } from "@umbraco-cms/backoffice/external/lit";
+import { css, html, customElement, nothing, property, state } from "@umbraco-cms/backoffice/external/lit";
 import { UmbLitElement } from "@umbraco-cms/backoffice/lit-element";
 import { UmbChangeEvent } from "@umbraco-cms/backoffice/event";
 import { createExtensionElement } from "@umbraco-cms/backoffice/extension-api";
@@ -46,37 +46,51 @@ export class OptionalityPropertyEditorElement extends UmbLitElement implements U
   @state()
   private _innerElement?: UmbPropertyEditorUiElement;
 
+  /** Why there's no wrapped editor to show, e.g. its Data Type has been deleted. */
+  @state()
+  private _problem?: string;
+
   readonly #dataTypeRepository = new UmbDataTypeDetailRepository(this);
   #innerDataTypeKey?: string;
 
   async #resolveInnerEditor() {
     const key = this.#config?.getValueByAlias<string>("innerDataTypeKey");
-    if (!key || key === this.#innerDataTypeKey) {
+    if (!key) {
+      this.#setProblem("No Data Type has been chosen to wrap. Pick one in this property's Data Type settings.");
+      return;
+    }
+    if (key === this.#innerDataTypeKey) {
       return;
     }
     this.#innerDataTypeKey = key;
 
     const { data: dataType } = await this.#dataTypeRepository.requestByUnique(key);
-    if (!dataType?.editorUiAlias) {
-      this.#setInnerElement(undefined);
+    if (!dataType) {
+      this.#setProblem(
+        "The Data Type this property wraps no longer exists. Pick another one in this property's Data Type settings. The saved value is kept.",
+      );
       return;
     }
 
-    const manifest = umbExtensionsRegistry.getByAlias<ManifestPropertyEditorUi>(dataType.editorUiAlias);
-    if (!manifest) {
-      this.#setInnerElement(undefined);
+    const manifest = dataType.editorUiAlias
+      ? umbExtensionsRegistry.getByAlias<ManifestPropertyEditorUi>(dataType.editorUiAlias)
+      : undefined;
+    const element = manifest ? await createExtensionElement(manifest) : undefined;
+    if (!manifest || !element) {
+      this.#setProblem(`The editor for the wrapped Data Type "${dataType.name}" isn't available.`);
       return;
     }
 
-    const element = await createExtensionElement(manifest);
-    if (!element) {
-      this.#setInnerElement(undefined);
-      return;
-    }
+    this._problem = undefined;
 
     element.manifest = manifest;
     element.config = new UmbPropertyEditorConfigCollection(dataType.values ?? []);
     this.#setInnerElement(element);
+  }
+
+  #setProblem(problem: string) {
+    this._problem = problem;
+    this.#setInnerElement(undefined);
   }
 
   #setInnerElement(element: UmbPropertyEditorUiElement | undefined) {
@@ -124,9 +138,17 @@ export class OptionalityPropertyEditorElement extends UmbLitElement implements U
         ?disabled=${this.readonly}
         @change=${this.#onHasValueChange}
       ></uui-toggle>
+      ${this._problem ? html`<p class="problem">${this._problem}</p>` : nothing}
       ${this._innerElement}
     `;
   }
+
+  static override styles = css`
+    .problem {
+      color: var(--uui-color-danger);
+      margin: var(--uui-size-space-2) 0 0;
+    }
+  `;
 
   public destroy(): void {
     this.#setInnerElement(undefined);
