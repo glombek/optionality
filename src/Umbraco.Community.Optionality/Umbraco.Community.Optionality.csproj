@@ -38,6 +38,7 @@
       referenced in the composer.
     -->
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" />
   </ItemGroup>
 
 
@@ -51,6 +52,41 @@
 
   <ItemGroup>
     <Folder Include="wwwroot\" />
+  </ItemGroup>
+
+  <!--
+    Builds the backoffice client (Client/) into wwwroot/App_Plugins as part of dotnet build and pack,
+    so a clean clone or CI doesn't need a separate npm step. wwwroot/App_Plugins is gitignored.
+    Skipped when the client is up to date. Turn it off with -p:OptionalityBuildClient=false, e.g.
+    while running `npm run watch` in Client.
+  -->
+  <PropertyGroup>
+    <OptionalityBuildClient Condition="'$(OptionalityBuildClient)' == ''">true</OptionalityBuildClient>
+    <OptionalityClientDir>$(MSBuildProjectDirectory)/Client</OptionalityClientDir>
+    <OptionalityClientOutput>$(MSBuildProjectDirectory)/wwwroot/App_Plugins/UmbracoCommunityOptionality/umbraco-community-optionality.js</OptionalityClientOutput>
+  </PropertyGroup>
+
+  <Target Name="OptionalityInstallClient" Condition="'$(OptionalityBuildClient)' == 'true' And !Exists('$(OptionalityClientDir)/node_modules')">
+    <Exec Command="npm ci" WorkingDirectory="$(OptionalityClientDir)" />
+  </Target>
+
+  <Target
+    Name="OptionalityBuildClient"
+    BeforeTargets="AssignTargetPaths"
+    DependsOnTargets="OptionalityInstallClient"
+    Condition="'$(OptionalityBuildClient)' == 'true'"
+    Inputs="@(OptionalityClientSource)"
+    Outputs="$(OptionalityClientOutput)">
+    <Exec Command="npm run build" WorkingDirectory="$(OptionalityClientDir)" />
+    <!-- The files didn't exist when items were evaluated, so add them now for static web assets and pack. -->
+    <ItemGroup>
+      <Content Remove="wwwroot/App_Plugins/**" />
+      <Content Include="wwwroot/App_Plugins/**" />
+    </ItemGroup>
+  </Target>
+
+  <ItemGroup>
+    <OptionalityClientSource Include="Client/src/**/*;Client/public/**/*;Client/package.json;Client/package-lock.json;Client/tsconfig.json;Client/vite.config.ts" />
   </ItemGroup>
 
 </Project>
