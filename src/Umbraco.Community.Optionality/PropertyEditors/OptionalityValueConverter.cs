@@ -16,12 +16,11 @@ public class OptionalityValueConverter : PropertyValueConverterBase
     private readonly PropertyValueConverterCollection _converters;
     private readonly ILogger<OptionalityValueConverter> _logger;
 
-    // Keyed by the outer published property type itself, not its Data Type id. Umbraco builds new
-    // published property types whenever a Data Type they use changes (OptionalityDataTypeChanges makes
-    // sure that includes the Optionality Data Types wrapping a changed Data Type), so an entry can never
-    // outlive the Data Type it was resolved from, and entries go with their property types. Keying by
-    // property type also keeps each property's own content type, alias and variations: several
-    // properties can share one Optionality Data Type.
+    // Keyed by the outer published property type, not its Data Type id: several properties can share
+    // one Optionality Data Type with different content types, aliases and variations, and each needs
+    // its own inner property type. Umbraco builds new published property types when their Data Type
+    // changes, so an entry never outlives the Data Type it was resolved from, and goes with its
+    // property type.
     private readonly ConditionalWeakTable<IPublishedPropertyType, InnerResolution> _innerCache = new();
 
     public OptionalityValueConverter(
