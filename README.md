@@ -21,4 +21,4 @@ The schema and sample content come from `DemoSite/DemoSiteSeeder.cs`, which only
 
 ## Variants
 
-Optionality properties can vary by culture. "Has value" and the value are both stored per culture, and a shared (invariant) property is the same in every culture. Segments haven't been tried yet, nor have block editors with variant element types inside Optionality (see #20).
+Optionality properties can vary by culture. "Has value" and the value are both stored per culture, and a shared (invariant) property is the same in every culture. Properties that share one Optionality Data Type can vary differently from each other. Segments haven't been tried yet, nor have block editors with variant element types inside Optionality (see #20).
