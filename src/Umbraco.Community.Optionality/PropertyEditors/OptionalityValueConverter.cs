@@ -1,5 +1,5 @@
-using System.Collections.Concurrent;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Umbraco.Cms.Core.Models.PublishedContent;
@@ -16,9 +16,13 @@ public class OptionalityValueConverter : PropertyValueConverterBase
     private readonly PropertyValueConverterCollection _converters;
     private readonly ILogger<OptionalityValueConverter> _logger;
 
-    // Keyed by the outer property's own Data Type id. Cleared whenever any Data Type changes
-    // (see OptionalityDataTypeChanges), so a new wrapped Data Type is picked up without a restart.
-    private readonly ConcurrentDictionary<int, (IPublishedPropertyType? Inner, IPropertyValueConverter? Converter)> _innerCache = new();
+    // Keyed by the outer published property type itself, not its Data Type id. Umbraco builds new
+    // published property types whenever a Data Type they use changes (OptionalityDataTypeChanges makes
+    // sure that includes the Optionality Data Types wrapping a changed Data Type), so an entry can never
+    // outlive the Data Type it was resolved from, and entries go with their property types. Keying by
+    // property type also keeps each property's own content type, alias and variations: several
+    // properties can share one Optionality Data Type.
+    private readonly ConditionalWeakTable<IPublishedPropertyType, InnerResolution> _innerCache = new();
 
     public OptionalityValueConverter(
         IDataTypeService dataTypeService,
@@ -31,9 +35,6 @@ public class OptionalityValueConverter : PropertyValueConverterBase
         _converters = converters;
         _logger = logger;
     }
-
-    /// <summary>Forgets every resolved wrapped Data Type, so the next conversion looks them up again.</summary>
-    public void ClearCache() => _innerCache.Clear();
 
     public override bool IsConverter(IPublishedPropertyType propertyType) =>
         propertyType.EditorAlias == Constants.PropertyEditors.OptionalityAlias;
@@ -113,8 +114,8 @@ public class OptionalityValueConverter : PropertyValueConverterBase
 
     private (IPublishedPropertyType? Inner, IPropertyValueConverter? Converter) ResolveInner(IPublishedPropertyType propertyType)
     {
-        var dataTypeId = propertyType.DataType.Id;
-        return _innerCache.GetOrAdd(dataTypeId, _ => ResolveInnerUncached(propertyType));
+        var resolution = _innerCache.GetValue(propertyType, p => new InnerResolution(ResolveInnerUncached(p)));
+        return (resolution.Inner, resolution.Converter);
     }
 
     private (IPublishedPropertyType? Inner, IPropertyValueConverter? Converter) ResolveInnerUncached(IPublishedPropertyType propertyType)
@@ -151,6 +152,13 @@ public class OptionalityValueConverter : PropertyValueConverterBase
         JsonValueKind.Object or JsonValueKind.Array => value.GetRawText(),
         _ => null,
     };
+
+    private sealed class InnerResolution((IPublishedPropertyType? Inner, IPropertyValueConverter? Converter) resolved)
+    {
+        public IPublishedPropertyType? Inner { get; } = resolved.Inner;
+
+        public IPropertyValueConverter? Converter { get; } = resolved.Converter;
+    }
 
     private class OptionalityEnvelope
     {

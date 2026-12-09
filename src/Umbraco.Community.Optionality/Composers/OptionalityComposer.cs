@@ -12,7 +12,6 @@ public class OptionalityComposer : IComposer
         builder.DataEditors().Add<OptionalityPropertyEditor>();
         builder.PropertyValueConverters().Append<OptionalityValueConverter>();
         builder
-            .AddNotificationHandler<DataTypeCacheRefresherNotification, OptionalityDataTypeChanges>()
             .AddNotificationAsyncHandler<DataTypeSavedNotification, OptionalityDataTypeChanges>()
             .AddNotificationAsyncHandler<DataTypeDeletedNotification, OptionalityDataTypeChanges>();
     }

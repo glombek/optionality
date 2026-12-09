@@ -13,26 +13,17 @@ namespace Umbraco.Community.Optionality.PropertyEditors;
 /// wrapped Data Type itself) takes effect without a restart.
 /// </summary>
 public class OptionalityDataTypeChanges(
-    PropertyValueConverterCollection converters,
     IDataTypeService dataTypeService,
     DistributedCache distributedCache)
-    : INotificationHandler<DataTypeCacheRefresherNotification>,
-        INotificationAsyncHandler<DataTypeSavedNotification>,
+    : INotificationAsyncHandler<DataTypeSavedNotification>,
         INotificationAsyncHandler<DataTypeDeletedNotification>
 {
-    /// <summary>Runs on every server when any Data Type changes: forget the resolved wrapped types.</summary>
-    public void Handle(DataTypeCacheRefresherNotification notification)
-    {
-        foreach (OptionalityValueConverter converter in converters.OfType<OptionalityValueConverter>())
-        {
-            converter.ClearCache();
-        }
-    }
-
     /// <summary>
     /// When a wrapped Data Type changes, Umbraco only rebuilds the published types that use it
     /// directly. Optionality properties use the Optionality Data Type, so refresh those too, or their
-    /// <c>Optional&lt;T&gt;</c> type would stay as it was until a restart.
+    /// <c>Optional&lt;T&gt;</c> type would stay as it was until a restart. Rebuilding them is also what
+    /// makes <see cref="OptionalityValueConverter"/> resolve the wrapped Data Type again, as it caches
+    /// per published property type.
     /// </summary>
     public Task HandleAsync(DataTypeSavedNotification notification, CancellationToken cancellationToken) =>
         RefreshWrappersAsync(notification.SavedEntities);

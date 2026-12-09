@@ -5,6 +5,7 @@ import { createExtensionElement } from "@umbraco-cms/backoffice/extension-api";
 import { umbExtensionsRegistry } from "@umbraco-cms/backoffice/extension-registry";
 import { UmbDataTypeDetailRepository } from "@umbraco-cms/backoffice/data-type";
 import { UmbPropertyEditorConfigCollection } from "@umbraco-cms/backoffice/property-editor";
+import { UmbApiError } from "@umbraco-cms/backoffice/resources";
 import type { ManifestPropertyEditorUi, UmbPropertyEditorUiElement } from "@umbraco-cms/backoffice/property-editor";
 
 interface OptionalityValue {
@@ -56,6 +57,7 @@ export class OptionalityPropertyEditorElement extends UmbLitElement implements U
   async #resolveInnerEditor() {
     const key = this.#config?.getValueByAlias<string>("innerDataTypeKey");
     if (!key) {
+      this.#innerDataTypeKey = undefined;
       this.#setProblem("No Data Type has been chosen to wrap. Pick one in this property's Data Type settings.");
       return;
     }
@@ -64,10 +66,17 @@ export class OptionalityPropertyEditorElement extends UmbLitElement implements U
     }
     this.#innerDataTypeKey = key;
 
-    const { data: dataType } = await this.#dataTypeRepository.requestByUnique(key);
+    const { data: dataType, error } = await this.#dataTypeRepository.requestByUnique(key);
     if (!dataType) {
+      const notFound = !error || (UmbApiError.isUmbApiError(error) && error.status === 404);
+      if (!notFound) {
+        // Forget the key, so the next config update tries loading it again.
+        this.#innerDataTypeKey = undefined;
+      }
       this.#setProblem(
-        "The Data Type this property wraps no longer exists. Pick another one in this property's Data Type settings. The saved value is kept.",
+        notFound
+          ? "The Data Type this property wraps no longer exists. Pick another one in this property's Data Type settings. The saved value is kept."
+          : "The Data Type this property wraps couldn't be loaded. Try reloading the page. The saved value is kept.",
       );
       return;
     }
