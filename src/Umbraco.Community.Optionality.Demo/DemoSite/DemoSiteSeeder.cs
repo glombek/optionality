@@ -17,7 +17,9 @@ namespace Umbraco.Community.Optionality.Demo.DemoSite;
 /// Creates the demo's schema and sample page on first run, so a fresh clone has something to try:
 /// an "Optional …" Data Type wrapping each of the common built-in editors, an "Optionality Demo"
 /// Document Type using them, its template, and a page with a mix of set, unset and empty values.
-/// Anything that already exists is left alone, so edits made in the backoffice survive restarts.
+/// Anything that already exists is left alone, so edits made in the backoffice survive restarts, and
+/// each piece (element type, Data Types, template) is looked up and reused, so a run that finds part
+/// of the schema missing only creates the missing parts.
 /// </summary>
 public class DemoSiteSeeder(
     IRuntimeState runtimeState,
@@ -64,7 +66,7 @@ public class DemoSiteSeeder(
             IContentType documentType = contentTypeService.Get(DocumentTypeAlias) ?? await CreateSchemaAsync();
             if (!contentService.GetRootContent().Any())
             {
-                CreateSamplePage(documentType);
+                await CreateSamplePageAsync(documentType);
             }
         }
         catch (Exception ex)
@@ -77,10 +79,14 @@ public class DemoSiteSeeder(
     private async Task<IContentType> CreateSchemaAsync()
     {
         IDataType[] existing = (await dataTypeService.GetAllAsync()).ToArray();
-        IContentType blockElement = await CreateBlockElementTypeAsync(existing);
-        existing = [.. existing, await CreateBlockListDataTypeAsync(existing, blockElement)];
+        IContentType blockElement = contentTypeService.Get(BlockElementTypeAlias) ?? await CreateBlockElementTypeAsync(existing);
+        IDataType blockList = await CreateBlockListDataTypeAsync(existing, blockElement);
+        if (!existing.Any(d => d.Key == blockList.Key))
+        {
+            existing = [.. existing, blockList];
+        }
 
-        ITemplate template = await CreateTemplateAsync();
+        ITemplate template = await templateService.GetAsync(DocumentTypeAlias) ?? await CreateTemplateAsync();
 
         var documentType = new ContentType(shortStringHelper, UmbracoConstants.System.Root)
         {
@@ -95,7 +101,9 @@ public class DemoSiteSeeder(
         {
             IDataType inner = existing.FirstOrDefault(d => d.Name == innerName)
                 ?? throw new InvalidOperationException($"The built-in '{innerName}' Data Type wasn't found.");
-            IDataType optional = await CreateOptionalDataTypeAsync($"Optional {innerName}", inner);
+            string optionalName = $"Optional {innerName}";
+            IDataType optional = existing.FirstOrDefault(d => d.Name == optionalName)
+                ?? await CreateOptionalDataTypeAsync(optionalName, inner);
             documentType.AddPropertyType(
                 new PropertyType(shortStringHelper, optional, alias) { Name = name, Description = $"Optionality wrapping \"{innerName}\"." },
                 "content",
@@ -170,23 +178,37 @@ public class DemoSiteSeeder(
     }
 
     /// <summary>A page showing the cases Optionality exists for: set, not set, and set to an empty or false value.</summary>
-    private void CreateSamplePage(IContentType documentType)
+    private async Task CreateSamplePageAsync(IContentType documentType)
     {
+        // Saved envelopes record the wrapped Data Type, which Optionality needs to report references
+        // (e.g. the content picker's, for "Used by"), so values set here record it too.
+        var wrapped = new Dictionary<string, Guid>();
+        foreach (IPropertyType propertyType in documentType.CompositionPropertyTypes)
+        {
+            if ((await dataTypeService.GetAsync(propertyType.DataTypeKey))?.ConfigurationObject is OptionalityConfiguration { InnerDataTypeKey: Guid innerKey })
+            {
+                wrapped[propertyType.Alias] = innerKey;
+            }
+        }
+
+        void Set(IContent content, string alias, bool hasValue, object? value) =>
+            content.SetValue(alias, Envelope(hasValue, value, wrapped.TryGetValue(alias, out Guid key) ? key : null));
+
         IContent page = contentService.Create("Optionality Demo", UmbracoConstants.System.Root, documentType);
         Guid blockKey = Guid.NewGuid();
         Guid elementKey = contentTypeService.Get(BlockElementTypeAlias)!.Key;
 
         // Set but false: the difference between "off" and "not answered".
-        page.SetValue("optionalToggle", Envelope(true, false));
+        Set(page, "optionalToggle", true, false);
         // Set but empty: an explicit blank, rather than no value.
-        page.SetValue("optionalTextstring", Envelope(true, string.Empty));
+        Set(page, "optionalTextstring", true, string.Empty);
         // Not set: the inner value is kept, so ticking "Has value" again restores it, but it isn't output.
-        page.SetValue("optionalTextarea", Envelope(false, "This text is kept but not shown, because Has value is off."));
-        page.SetValue("optionalInteger", Envelope(true, 0));
-        page.SetValue("optionalMultiUrlPicker", Envelope(true, new JsonArray(
-            new JsonObject { ["name"] = "Umbraco", ["url"] = "https://umbraco.com", ["target"] = "_blank", ["type"] = "external" })));
-        page.SetValue("optionalRichText", Envelope(true, new JsonObject { ["markup"] = "<p>Rich text with <strong>formatting</strong>.</p>", ["blocks"] = null }));
-        page.SetValue("optionalBlockList", Envelope(true, new JsonObject
+        Set(page, "optionalTextarea", false, "This text is kept but not shown, because Has value is off.");
+        Set(page, "optionalInteger", true, 0);
+        Set(page, "optionalMultiUrlPicker", true, new JsonArray(
+            new JsonObject { ["name"] = "Umbraco", ["url"] = "https://umbraco.com", ["target"] = "_blank", ["type"] = "external" }));
+        Set(page, "optionalRichText", true, new JsonObject { ["markup"] = "<p>Rich text with <strong>formatting</strong>.</p>", ["blocks"] = null });
+        Set(page, "optionalBlockList", true, new JsonObject
         {
             ["layout"] = new JsonObject { [UmbracoConstants.PropertyEditors.Aliases.BlockList] = new JsonArray(new JsonObject { ["contentKey"] = blockKey }) },
             ["contentData"] = new JsonArray(new JsonObject
@@ -197,21 +219,29 @@ public class DemoSiteSeeder(
             }),
             ["settingsData"] = new JsonArray(),
             ["expose"] = new JsonArray(new JsonObject { ["contentKey"] = blockKey, ["culture"] = null, ["segment"] = null }),
-        }));
+        });
         // The media picker is left unset: there's no media in a fresh install.
 
         contentService.Save(page);
 
         // Picks the page itself, so the content picker has something to show. Values set here are
         // stored as-is, so this is the UDI the Content Picker's value editor saves.
-        page.SetValue("optionalContentPicker", Envelope(true, Udi.Create(UmbracoConstants.UdiEntityType.Document, page.Key).ToString()));
+        Set(page, "optionalContentPicker", true, Udi.Create(UmbracoConstants.UdiEntityType.Document, page.Key).ToString());
         contentService.Save(page);
         contentService.Publish(page, ["*"]);
         logger.LogInformation("Created the Optionality demo page");
     }
 
-    private static string Envelope(bool hasValue, object? value) =>
-        new JsonObject { ["hasValue"] = hasValue, ["value"] = JsonSerializer.SerializeToNode(value) }.ToJsonString();
+    private static string Envelope(bool hasValue, object? value, Guid? innerDataTypeKey)
+    {
+        var envelope = new JsonObject { ["hasValue"] = hasValue, ["value"] = JsonSerializer.SerializeToNode(value) };
+        if (innerDataTypeKey is Guid key)
+        {
+            envelope["dataType"] = key;
+        }
+
+        return envelope.ToJsonString();
+    }
 
     private static void Check<TStatus>(Attempt<TStatus> result, string what)
     {
