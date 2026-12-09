@@ -27,17 +27,20 @@ public class OptionalityValueConverterTests
 
         public object? LastSource { get; private set; }
 
+        public int SourceCalls { get; private set; }
+
         public bool IsConverter(IPublishedPropertyType propertyType) => propertyType.EditorAlias == InnerEditorAlias;
 
         public bool? IsValue(object? value, PropertyValueLevel level) => value is not null;
 
         public Type GetPropertyValueType(IPublishedPropertyType propertyType) => ValueType;
 
-        public PropertyCacheLevel GetPropertyCacheLevel(IPublishedPropertyType propertyType) => PropertyCacheLevel.Snapshot;
+        public PropertyCacheLevel GetPropertyCacheLevel(IPublishedPropertyType propertyType) => PropertyCacheLevel.Elements;
 
         public object? ConvertSourceToIntermediate(IPublishedElement owner, IPublishedPropertyType propertyType, object? source, bool preview)
         {
             LastSource = source;
+            SourceCalls++;
             return source;
         }
 
@@ -103,7 +106,7 @@ public class OptionalityValueConverterTests
         _innerConverter.ValueType = typeof(int);
 
         Assert.Equal(typeof(Optional<int>), converter.GetPropertyValueType(outer));
-        Assert.Equal(PropertyCacheLevel.Snapshot, converter.GetPropertyCacheLevel(outer));
+        Assert.Equal(PropertyCacheLevel.Elements, converter.GetPropertyCacheLevel(outer));
     }
 
     [Fact]
@@ -142,6 +145,18 @@ public class OptionalityValueConverterTests
         Convert($$"""{"hasValue":true,"value":{{json}}}""");
 
         Assert.IsType(expectedType, _innerConverter.LastSource);
+    }
+
+    [Theory]
+    [InlineData("""{"hasValue":true}""")]
+    [InlineData("""{"hasValue":true,"value":null}""")]
+    public void SetWithNoInnerValue_ReachesTheWrappedConverterAsNull(string source)
+    {
+        var value = Assert.IsType<Optional<string>>(Convert(source));
+
+        Assert.True(value.HasValue);
+        Assert.Equal(1, _innerConverter.SourceCalls);
+        Assert.Null(_innerConverter.LastSource);
     }
 
     [Theory]
