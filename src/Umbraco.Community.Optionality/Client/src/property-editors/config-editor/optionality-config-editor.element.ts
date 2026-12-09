@@ -2,7 +2,7 @@ import { css, html, customElement, nothing, property, state } from "@umbraco-cms
 import { UmbLitElement } from "@umbraco-cms/backoffice/lit-element";
 import { UmbChangeEvent } from "@umbraco-cms/backoffice/event";
 import { umbExtensionsRegistry } from "@umbraco-cms/backoffice/extension-registry";
-import { UmbDataTypeDetailRepository } from "@umbraco-cms/backoffice/data-type";
+import { UMB_DATA_TYPE_WORKSPACE_CONTEXT, UmbDataTypeDetailRepository } from "@umbraco-cms/backoffice/data-type";
 import type {
   ManifestPropertyEditorUi,
   UmbPropertyEditorConfigCollection,
@@ -45,17 +45,32 @@ export class OptionalityConfigEditorElement extends UmbLitElement implements Umb
 
   readonly #dataTypeRepository = new UmbDataTypeDetailRepository(this);
 
+  /** The Data Type being edited, so picking it can be refused as wrapping itself. */
+  #ownUnique?: string | null;
+
+  constructor() {
+    super();
+    this.consumeContext(UMB_DATA_TYPE_WORKSPACE_CONTEXT, (context) => {
+      this.#ownUnique = context?.getUnique();
+    });
+  }
+
   async #load(unique: string) {
     const { data } = await this.#dataTypeRepository.requestByUnique(unique);
     return data;
   }
 
   async #describe(unique: string | undefined) {
+    this._problem = undefined;
     if (!unique) {
       this._wrapped = undefined;
       return;
     }
     const dataType = await this.#load(unique);
+    if (unique !== this.#value) {
+      // The value changed while this one loaded, so a later call describes it.
+      return;
+    }
     if (!dataType) {
       this._wrapped = undefined;
       this._problem = "The wrapped Data Type no longer exists. Pick another one.";
@@ -86,6 +101,12 @@ export class OptionalityConfigEditorElement extends UmbLitElement implements Umb
     const target = event.target as HTMLElement & { selection: Array<string> };
     const [selected] = target.selection ?? [];
     this._problem = undefined;
+
+    if (selected && selected === this.#ownUnique) {
+      this._problem = "A Data Type can't wrap itself. Pick the Data Type it should make optional.";
+      target.selection = this.#value ? [this.#value] : [];
+      return;
+    }
 
     if (selected) {
       const dataType = await this.#load(selected);
