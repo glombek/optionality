@@ -40,10 +40,49 @@ public class OptionalTests
     }
 
     [Fact]
+    public void TryGetValue_IsTrueForAValueSetToNull()
+    {
+        Assert.True(Optional<string?>.Some(null).TryGetValue(out string? value));
+        Assert.Null(value);
+    }
+
+    [Fact]
+    public void GetValueOrDefault_KeepsAValueSetToNull()
+    {
+        Assert.Null(Optional<string?>.Some(null).GetValueOrDefault("fallback"));
+    }
+
+    [Fact]
+    public void Constructor_IgnoresTheValueWhenNotSet()
+    {
+        Optional<int> notSet = new(false, 7);
+
+        Assert.False(notSet.HasValue);
+        Assert.Equal(0, notSet.Value);
+        Assert.Equal(0, (int)notSet);
+        Assert.Equal(Optional<int>.None.GetHashCode(), notSet.GetHashCode());
+    }
+
+    [Fact]
     public void Map_TransformsOnlyASetValue()
     {
         Assert.Equal(Optional<int>.Some(5), Optional<string>.Some("hello").Map(s => s.Length));
         Assert.Equal(Optional<int>.None, Optional<string>.None.Map(s => s.Length));
+    }
+
+    [Fact]
+    public void Map_CallsTheMapWithNullForAValueSetToNull()
+    {
+        string? seen = "not called";
+
+        Optional<int> mapped = Optional<string?>.Some(null).Map(s =>
+        {
+            seen = s;
+            return s?.Length ?? -1;
+        });
+
+        Assert.Null(seen);
+        Assert.Equal(Optional<int>.Some(-1), mapped);
     }
 
     [Fact]
