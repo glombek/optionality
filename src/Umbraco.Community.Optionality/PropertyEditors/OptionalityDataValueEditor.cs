@@ -114,8 +114,9 @@ public class OptionalityDataValueEditor : DataValueEditor, IDataValueReference, 
         {
             // No wrapped editor to ask, so send what's stored in the shape it was saved in: objects
             // and arrays as JSON, not as a string of JSON, so saving it back doesn't change its shape.
-            // A value saved before switching to Optionality isn't an envelope, so it's sent as it is.
-            return EditorValue(hasValue, TryGetEnvelope(stored) is { } envelope ? FromJsonNode(envelope[ValueKey]) : storedInner);
+            // A value saved before switching to Optionality isn't an envelope, so it's sent as it is,
+            // apart from JSON text for an object or array, which is sent as JSON for the same reason.
+            return EditorValue(hasValue, TryGetEnvelope(stored) is { } envelope ? FromJsonNode(envelope[ValueKey]) : ParseJsonContainer(storedInner));
         }
 
         // The inner editor reads its value from a property, so give it one holding just the inner value.
@@ -233,6 +234,25 @@ public class OptionalityDataValueEditor : DataValueEditor, IDataValueReference, 
         JsonValue json => json.GetValueKind() != JsonValueKind.Null,
         _ => true,
     };
+
+    /// <summary>JSON text for an object or array as JSON; anything else as it is.</summary>
+    private static object? ParseJsonContainer(object? value)
+    {
+        if (value is not string text || text.TrimStart() is not ['{' or '[', ..])
+        {
+            return value;
+        }
+
+        try
+        {
+            JsonNode? node = JsonNode.Parse(text);
+            return node is JsonObject or JsonArray ? node : value;
+        }
+        catch (JsonException)
+        {
+            return value;
+        }
+    }
 
     private static JsonNode? ToNode(object? value) => value switch
     {

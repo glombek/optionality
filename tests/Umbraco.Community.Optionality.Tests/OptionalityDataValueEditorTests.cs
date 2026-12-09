@@ -264,10 +264,10 @@ public class OptionalityDataValueEditorTests
     }
 
     [Fact]
-    public void ToEditor_AValueSavedBeforeSwitching_IsShownAsSet()
+    public async Task ToEditor_AValueSavedBeforeSwitching_IsShownAsSet()
     {
         var editor = CreateEditor();
-        IDataType outer = _dataTypeService.GetAsync(OuterKey).GetAwaiter().GetResult()!;
+        IDataType outer = (await _dataTypeService.GetAsync(OuterKey))!;
         var property = new Property(new PropertyType(_shortStringHelper, outer, "picker") { DataTypeKey = OuterKey });
         property.SetValue($"umb://document/{PickedKey:N}");
 
@@ -474,6 +474,36 @@ public class OptionalityDataValueEditorTests
 
         Assert.Equal(true, value["hasValue"]);
         Assert.Equal("Some text", value["value"]);
+    }
+
+    [Theory]
+    [InlineData("[1,2]", typeof(JsonArray))]
+    [InlineData("""{"markup":"<p>Hi</p>"}""", typeof(JsonObject))]
+    [InlineData("[not json", typeof(string))]
+    [InlineData("{ also not json }", typeof(string))]
+    public async Task ToEditor_WithoutAWrappedDataType_JsonSavedBeforeSwitching_IsSentAsJson(string stored, Type expected)
+    {
+        var editor = CreateEditor();
+        Guid unconfiguredKey = Guid.NewGuid();
+        IDataType unconfigured = Substitute.For<IDataType>();
+        unconfigured.Key.Returns(unconfiguredKey);
+        unconfigured.ConfigurationObject.Returns(new OptionalityConfiguration());
+        _dataTypeService.GetAsync(unconfiguredKey).Returns(unconfigured);
+        Property property = await StoredPropertyAsync(stored, unconfiguredKey);
+
+        var value = Assert.IsType<Dictionary<string, object?>>(editor.ToEditor(property));
+
+        // Objects and arrays as JSON, not as a string of JSON, so saving it back doesn't change its shape.
+        Assert.Equal(true, value["hasValue"]);
+        Assert.IsType(expected, value["value"]);
+        if (value["value"] is JsonNode node)
+        {
+            Assert.True(JsonNode.DeepEquals(JsonNode.Parse(stored), node));
+        }
+        else
+        {
+            Assert.Equal(stored, value["value"]);
+        }
     }
 
     private sealed class ActivatorDataValueEditorFactory(IServiceProvider services) : IDataValueEditorFactory
