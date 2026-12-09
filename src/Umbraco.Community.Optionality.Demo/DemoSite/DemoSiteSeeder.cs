@@ -17,7 +17,9 @@ namespace Umbraco.Community.Optionality.Demo.DemoSite;
 /// Creates the demo's schema and sample page on first run, so a fresh clone has something to try:
 /// an "Optional …" Data Type wrapping each of the common built-in editors, an "Optionality Demo"
 /// Document Type using them, its template, and a page with a mix of set, unset and empty values.
-/// Anything that already exists is left alone, so edits made in the backoffice survive restarts.
+/// Anything that already exists is left alone, so edits made in the backoffice survive restarts, and
+/// each piece (element type, Data Types, template) is looked up and reused, so a run that finds part
+/// of the schema missing only creates the missing parts.
 /// </summary>
 public class DemoSiteSeeder(
     IRuntimeState runtimeState,
@@ -77,10 +79,14 @@ public class DemoSiteSeeder(
     private async Task<IContentType> CreateSchemaAsync()
     {
         IDataType[] existing = (await dataTypeService.GetAllAsync()).ToArray();
-        IContentType blockElement = await CreateBlockElementTypeAsync(existing);
-        existing = [.. existing, await CreateBlockListDataTypeAsync(existing, blockElement)];
+        IContentType blockElement = contentTypeService.Get(BlockElementTypeAlias) ?? await CreateBlockElementTypeAsync(existing);
+        IDataType blockList = await CreateBlockListDataTypeAsync(existing, blockElement);
+        if (!existing.Any(d => d.Key == blockList.Key))
+        {
+            existing = [.. existing, blockList];
+        }
 
-        ITemplate template = await CreateTemplateAsync();
+        ITemplate template = await templateService.GetAsync(DocumentTypeAlias) ?? await CreateTemplateAsync();
 
         var documentType = new ContentType(shortStringHelper, UmbracoConstants.System.Root)
         {
@@ -95,7 +101,9 @@ public class DemoSiteSeeder(
         {
             IDataType inner = existing.FirstOrDefault(d => d.Name == innerName)
                 ?? throw new InvalidOperationException($"The built-in '{innerName}' Data Type wasn't found.");
-            IDataType optional = await CreateOptionalDataTypeAsync($"Optional {innerName}", inner);
+            string optionalName = $"Optional {innerName}";
+            IDataType optional = existing.FirstOrDefault(d => d.Name == optionalName)
+                ?? await CreateOptionalDataTypeAsync(optionalName, inner);
             documentType.AddPropertyType(
                 new PropertyType(shortStringHelper, optional, alias) { Name = name, Description = $"Optionality wrapping \"{innerName}\"." },
                 "content",
