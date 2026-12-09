@@ -459,6 +459,23 @@ public class OptionalityDataValueEditorTests
         Assert.Equal(PickedKey, Guid.Parse(value["value"]!.ToString()!));
     }
 
+    [Fact]
+    public async Task ToEditor_WithoutAWrappedDataType_AValueSavedBeforeSwitching_IsSentAsItIs()
+    {
+        var editor = CreateEditor();
+        Guid unconfiguredKey = Guid.NewGuid();
+        IDataType unconfigured = Substitute.For<IDataType>();
+        unconfigured.Key.Returns(unconfiguredKey);
+        unconfigured.ConfigurationObject.Returns(new OptionalityConfiguration());
+        _dataTypeService.GetAsync(unconfiguredKey).Returns(unconfigured);
+        Property property = await StoredPropertyAsync("Some text", unconfiguredKey);
+
+        var value = Assert.IsType<Dictionary<string, object?>>(editor.ToEditor(property));
+
+        Assert.Equal(true, value["hasValue"]);
+        Assert.Equal("Some text", value["value"]);
+    }
+
     private sealed class ActivatorDataValueEditorFactory(IServiceProvider services) : IDataValueEditorFactory
     {
         public TDataValueEditor Create<TDataValueEditor>(params object[] args)
