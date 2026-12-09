@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Umbraco.Cms.Core;
 using Umbraco.Cms.Core.IO;
@@ -33,10 +34,19 @@ public class OptionalityDataValueEditorTests
 
         public object? LastEditorValue { get; private set; }
 
+        public ContentPropertyData? LastEditorData { get; private set; }
+
+        public object? LastStoredValueForEditor { get; private set; }
+
+        public IEnumerable<Guid> ElementTypeKeys { get; set; } = [];
+
+        public override IEnumerable<Guid> ConfiguredElementTypeKeys() => ElementTypeKeys;
+
         public override object? FromEditor(ContentPropertyData editorValue, object? currentValue)
         {
             LastCurrentValue = currentValue;
             LastEditorValue = editorValue.Value;
+            LastEditorData = editorValue;
             return editorValue.Value switch
             {
                 string key => $"umb://document/{Guid.Parse(key):N}",
@@ -45,8 +55,17 @@ public class OptionalityDataValueEditorTests
             };
         }
 
-        public override object? ToEditor(IProperty property, string? culture = null, string? segment = null) =>
-            property.GetValue(culture, segment) is string udi && UdiParser.TryParse(udi, out GuidUdi? guidUdi) ? guidUdi.Guid.ToString() : property.GetValue(culture, segment);
+        public override object? ToEditor(IProperty property, string? culture = null, string? segment = null)
+        {
+            object? stored = LastStoredValueForEditor = property.GetValue(culture, segment);
+            return stored switch
+            {
+                string udi when UdiParser.TryParse(udi, out GuidUdi? guidUdi) => guidUdi.Guid.ToString(),
+                // Like Umbraco's JSON-valued editors, which read JSON text from the database.
+                string json when ValueType == ValueTypes.Json && json.StartsWith('[') => JsonNode.Parse(json),
+                _ => stored,
+            };
+        }
 
         public IEnumerable<UmbracoEntityReference> GetReferences(object? value) =>
             value is string udi && UdiParser.TryParse(udi, out Udi? parsed) ? [new UmbracoEntityReference(parsed)] : [];
@@ -153,10 +172,10 @@ public class OptionalityDataValueEditorTests
     }
 
     [Fact]
-    public void ToEditor_GivesTheEditorTheWrappedEditorsValue()
+    public async Task ToEditor_GivesTheEditorTheWrappedEditorsValue()
     {
         var editor = CreateEditor();
-        IDataType outer = _dataTypeService.GetAsync(OuterKey).GetAwaiter().GetResult()!;
+        IDataType outer = (await _dataTypeService.GetAsync(OuterKey))!;
         var property = new Property(new PropertyType(_shortStringHelper, outer, "picker") { DataTypeKey = OuterKey });
         property.SetValue($$"""{"hasValue":true,"value":"umb://document/{{PickedKey:N}}","dataType":"{{InnerKey}}"}""");
 
@@ -273,12 +292,177 @@ public class OptionalityDataValueEditorTests
     public void FromEditor_WholeNumbersReachTheWrappedEditorAsWholeNumbers()
     {
         var editor = CreateEditor();
-        object? received = null;
         var capture = new ContentPropertyData(new JsonObject { ["hasValue"] = true, ["value"] = 42 }, Configuration);
 
         editor.FromEditor(capture, null);
-        received = _inner.LastEditorValue;
 
-        Assert.IsType<long>(received);
+        Assert.IsType<long>(_inner.LastEditorValue);
+    }
+
+    [Theory]
+    [InlineData("1.5", typeof(decimal))]
+    [InlineData("1e30", typeof(double))]
+    [InlineData("-1e300", typeof(double))]
+    public void FromEditor_NumbersOutsideTheWholeNumberRange_ReachTheWrappedEditorWithoutOverflowing(string json, Type expected)
+    {
+        var editor = CreateEditor();
+        var value = new ContentPropertyData(new JsonObject { ["hasValue"] = true, ["value"] = JsonNode.Parse(json) }, Configuration);
+
+        editor.FromEditor(value, null);
+
+        Assert.IsType(expected, _inner.LastEditorValue);
+    }
+
+    [Fact]
+    public void FromEditor_PassesTheContentAndPropertyTypeKeysOnToTheWrappedEditor()
+    {
+        var editor = CreateEditor();
+        Guid contentKey = Guid.NewGuid();
+        Guid propertyTypeKey = Guid.NewGuid();
+        var value = new ContentPropertyData(new JsonObject { ["hasValue"] = true, ["value"] = PickedKey.ToString() }, Configuration)
+        {
+            ContentKey = contentKey,
+            PropertyTypeKey = propertyTypeKey,
+        };
+
+        editor.FromEditor(value, null);
+
+        Assert.Equal(contentKey, _inner.LastEditorData!.ContentKey);
+        Assert.Equal(propertyTypeKey, _inner.LastEditorData.PropertyTypeKey);
+    }
+
+    [Fact]
+    public void FromEditor_UnsetWithNoValue_StoresAnEmptyEnvelope()
+    {
+        var editor = CreateEditor();
+
+        JsonObject envelope = Parse(editor.FromEditor(EditorValue(false, null), null));
+
+        Assert.False(envelope["hasValue"]!.GetValue<bool>());
+        Assert.True(envelope.ContainsKey("value"));
+        Assert.Null(envelope["value"]);
+    }
+
+    private async Task<Property> StoredPropertyAsync(string stored, Guid dataTypeKey)
+    {
+        IDataType dataType = (await _dataTypeService.GetAsync(dataTypeKey))!;
+        var property = new Property(new PropertyType(_shortStringHelper, dataType, "optional") { DataTypeKey = dataTypeKey });
+        property.SetValue(stored);
+        return property;
+    }
+
+    [Fact]
+    public async Task ToEditor_UnsetWithNoValue_GivesTheEditorNoValue()
+    {
+        var editor = CreateEditor();
+        Property property = await StoredPropertyAsync("""{"hasValue":false,"value":null}""", OuterKey);
+
+        var value = Assert.IsType<Dictionary<string, object?>>(editor.ToEditor(property));
+
+        Assert.Equal(false, value["hasValue"]);
+        Assert.Null(value["value"]);
+    }
+
+    [Fact]
+    public async Task ToEditor_JsonValuedEditors_GetTheirValueAsTheJsonTextTheyStore()
+    {
+        var editor = CreateEditor(ValueTypes.Json);
+        Property property = await StoredPropertyAsync(
+            $$"""{"hasValue":true,"value":[{"url":"https://umbraco.com","udi":null}],"dataType":"{{InnerKey}}"}""",
+            OuterKey);
+
+        var value = Assert.IsType<Dictionary<string, object?>>(editor.ToEditor(property));
+
+        // The wrapped editor reads JSON text, as it would from the database, and its result is passed on.
+        string text = Assert.IsType<string>(_inner.LastStoredValueForEditor);
+        Assert.Equal("https://umbraco.com", JsonNode.Parse(text)![0]!["url"]!.GetValue<string>());
+        JsonArray links = Assert.IsType<JsonArray>(value["value"]);
+        Assert.Equal("https://umbraco.com", links[0]!["url"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task ToEditor_WithoutAWrappedDataType_GivesJsonValuesAsJson()
+    {
+        var editor = CreateEditor();
+        Guid unconfiguredKey = Guid.NewGuid();
+        IDataType unconfigured = Substitute.For<IDataType>();
+        unconfigured.Key.Returns(unconfiguredKey);
+        unconfigured.ConfigurationObject.Returns(new OptionalityConfiguration());
+        _dataTypeService.GetAsync(unconfiguredKey).Returns(unconfigured);
+        Property property = await StoredPropertyAsync("""{"hasValue":true,"value":{"markup":"<p>Hi</p>","blocks":null}}""", unconfiguredKey);
+
+        var value = Assert.IsType<Dictionary<string, object?>>(editor.ToEditor(property));
+
+        // An object, not a string of JSON, so saving it back doesn't change its shape.
+        JsonObject inner = Assert.IsType<JsonObject>(value["value"]);
+        Assert.Equal("<p>Hi</p>", inner["markup"]!.GetValue<string>());
+        Assert.Equal(true, value["hasValue"]);
+    }
+
+    [Fact]
+    public void GetAutomaticRelationTypesAliases_ComeFromTheWrappedEditor_WhenTheConfigurationIsKnown()
+    {
+        var editor = CreateEditor();
+        Assert.Empty(editor.GetAutomaticRelationTypesAliases());
+
+        editor.ConfigurationObject = Configuration;
+
+        Assert.Equal(
+            [Umbraco.Cms.Core.Constants.Conventions.RelationTypes.RelatedDocumentAlias],
+            editor.GetAutomaticRelationTypesAliases());
+    }
+
+    [Fact]
+    public void ConfiguredElementTypeKeys_ComeFromTheWrappedEditor()
+    {
+        var editor = CreateEditor();
+        Guid elementTypeKey = Guid.NewGuid();
+        _inner.ElementTypeKeys = [elementTypeKey];
+        editor.ConfigurationObject = Configuration;
+
+        Assert.Equal([elementTypeKey], editor.ConfiguredElementTypeKeys());
+    }
+
+    [Fact]
+    public void ConfiguredElementTypeKeys_WithoutAWrappedDataType_AreEmpty()
+    {
+        var editor = CreateEditor();
+        editor.ConfigurationObject = new OptionalityConfiguration();
+
+        Assert.Empty(editor.ConfiguredElementTypeKeys());
+    }
+
+    [Fact]
+    public async Task WithUmbracosContentPicker_KeysAreStoredAsUdisAndReportedAsReferences()
+    {
+        var editor = CreateEditor();
+        // Umbraco's value editor is internal, so it's made by the real property editor, through a
+        // factory that builds it the way Umbraco's does (from services plus the given arguments).
+        IServiceProvider services = new ServiceCollection()
+            .AddSingleton(_shortStringHelper)
+            .AddSingleton(Substitute.For<IJsonSerializer>())
+            .AddSingleton(Substitute.For<IIOHelper>())
+            .BuildServiceProvider();
+        var contentPickerEditor = new ContentPickerPropertyEditor(new ActivatorDataValueEditorFactory(services), Substitute.For<IIOHelper>());
+        IDataValueEditor contentPicker = contentPickerEditor.GetValueEditor();
+        IDataType innerDataType = (await _dataTypeService.GetAsync(InnerKey))!;
+        innerDataType.Editor!.GetValueEditor(Arg.Any<object?>()).Returns(contentPicker);
+
+        string stored = (string)editor.FromEditor(EditorValue(true, PickedKey.ToString()), null)!;
+
+        var udi = new GuidUdi(Umbraco.Cms.Core.Constants.UdiEntityType.Document, PickedKey);
+        Assert.Equal(udi.ToString(), Parse(stored)["value"]!.GetValue<string>());
+        Assert.Equal(udi, Assert.Single(editor.GetReferences(stored)).Udi);
+
+        Property property = await StoredPropertyAsync(stored, OuterKey);
+        var value = Assert.IsType<Dictionary<string, object?>>(editor.ToEditor(property));
+        Assert.Equal(PickedKey, Guid.Parse(value["value"]!.ToString()!));
+    }
+
+    private sealed class ActivatorDataValueEditorFactory(IServiceProvider services) : IDataValueEditorFactory
+    {
+        public TDataValueEditor Create<TDataValueEditor>(params object[] args)
+            where TDataValueEditor : class, IDataValueEditor =>
+            ActivatorUtilities.CreateInstance<TDataValueEditor>(services, args);
     }
 }

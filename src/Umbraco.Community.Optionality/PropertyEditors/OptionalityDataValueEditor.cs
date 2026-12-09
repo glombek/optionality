@@ -107,11 +107,14 @@ public class OptionalityDataValueEditor : DataValueEditor, IDataValueReference, 
 
     public override object? ToEditor(IProperty property, string? culture = null, string? segment = null)
     {
-        (bool hasValue, object? storedInner) = ReadStored(property.GetValue(culture, segment));
+        object? stored = property.GetValue(culture, segment);
+        (bool hasValue, object? storedInner) = ReadStored(stored);
         IDataType? outer = _dataTypeService.GetAsync(property.PropertyType.DataTypeKey).GetAwaiter().GetResult();
         if (InnerFor(outer?.ConfigurationObject) is not { } inner)
         {
-            return EditorValue(hasValue, storedInner);
+            // No wrapped editor to ask, so send what's stored in the shape it was saved in: objects
+            // and arrays as JSON, not as a string of JSON, so saving it back doesn't change its shape.
+            return EditorValue(hasValue, FromJsonNode(ToJsonObject(stored)?[ValueKey]));
         }
 
         // The inner editor reads its value from a property, so give it one holding just the inner value.
@@ -124,6 +127,11 @@ public class OptionalityDataValueEditor : DataValueEditor, IDataValueReference, 
 
         return EditorValue(hasValue, inner.Editor.ToEditor(innerProperty, culture, segment));
     }
+
+    /// <summary>The element types the wrapped editor is configured with (for a wrapped Block List or
+    /// Block Grid), so Umbraco knows they're in use.</summary>
+    public override IEnumerable<Guid> ConfiguredElementTypeKeys() =>
+        InnerFor(null)?.Editor.ConfiguredElementTypeKeys() ?? [];
 
     public IEnumerable<UmbracoEntityReference> GetReferences(object? value)
     {
@@ -286,12 +294,25 @@ public class OptionalityDataValueEditor : DataValueEditor, IDataValueReference, 
             JsonValueKind.String => value.GetValue<string>(),
             JsonValueKind.True => true,
             JsonValueKind.False => false,
-            // Whole numbers as long, others as decimal. Parsed from the text, as a JsonValue made from
-            // an int won't give itself up as a long; boxed separately, as a conditional would widen to decimal.
-            JsonValueKind.Number => long.TryParse(value.ToJsonString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out long l)
-                ? (object)l
-                : decimal.Parse(value.ToJsonString(), NumberStyles.Float, CultureInfo.InvariantCulture),
+            JsonValueKind.Number => FromJsonNumber(value.ToJsonString()),
             _ => null,
         };
+    }
+
+    /// <summary>Whole numbers as long, others as decimal, or double when they're outside decimal's range
+    /// (e.g. 1e30). Parsed from the text, as a JsonValue made from an int won't give itself up as a long.</summary>
+    private static object FromJsonNumber(string text)
+    {
+        if (long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out long whole))
+        {
+            return whole;
+        }
+
+        if (decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out decimal fraction))
+        {
+            return fraction;
+        }
+
+        return double.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture);
     }
 }
