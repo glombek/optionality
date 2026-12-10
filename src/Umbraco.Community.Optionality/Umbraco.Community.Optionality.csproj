@@ -10,8 +10,22 @@
   <PropertyGroup>
     <PackageId>Umbraco.Community.Optionality</PackageId>
     <Product>Umbraco.Community.Optionality</Product>
-    <Title>Umbraco.Community.Optionality</Title>
+    <Title>Optionality</Title>
+    <!-- Pre-release until 1.0. Release builds override this from the tag (-p:Version=...). -->
+    <Version>0.1.0-alpha.1</Version>
+    <Description>Makes any Umbraco property explicitly optional by wrapping another Data Type, so "not set" can be told apart from a value that's empty, zero or false.</Description>
+    <Authors>Joe Glombek</Authors>
+    <PackageTags>umbraco umbraco-marketplace umbraco-cms property-editor optional nullable</PackageTags>
+    <PackageProjectUrl>https://github.com/glombek/optionality</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/glombek/optionality</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <!-- Add <PackageLicenseExpression> (and a LICENSE file) once the licence is chosen. -->
   </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
 
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
