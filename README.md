@@ -68,3 +68,9 @@ You can change which Data Type an Optionality Data Type wraps, or change the wra
 Existing values are kept as they were saved:
 - If a saved value can't be read by the new wrapped Data Type (e.g. text saved under a Textstring, now wrapped as a Numeric), the property still reports that it has a value, but with the new type's default value. The failure is logged as a warning.
 - If the wrapped Data Type is deleted, the property reads as `Optional<object>` with no value. In the backoffice, the property says the wrapped Data Type no longer exists, and the saved value is kept until another Data Type is picked.
+
+## Building
+
+`dotnet build` (and `dotnet pack`) also builds the backoffice client in `src/Umbraco.Community.Optionality/Client` with npm, so you need Node.js 24.13 or later (with npm 11), which the Umbraco backoffice packages need. It's skipped when nothing in the client has changed. To work on the client with `npm run watch` instead, build with `-p:OptionalityBuildClient=false`.
+
+CI builds and tests every pull request, and pushes to `main` and `initial-build`. Pushing a `v1.2.3` tag publishes version 1.2.3 to NuGet (needs the `NUGET_API_KEY` secret).

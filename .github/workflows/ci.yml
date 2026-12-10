@@ -1,0 +1,38 @@
+# Builds the client and the solution and runs the tests, on pull requests and on pushes to the
+# main branches (pull request branches are covered by the pull_request trigger).
+name: CI
+
+on:
+  push:
+    branches: [main, initial-build]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: src/Umbraco.Community.Optionality/Client/package-lock.json
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      # Also builds the backoffice client (see OptionalityBuildClient in the package's csproj).
+      - name: Build
+        run: dotnet build Umbraco.Community.Optionality.slnx -c Release
+
+      - name: Test
+        run: dotnet test Umbraco.Community.Optionality.slnx -c Release --no-build
