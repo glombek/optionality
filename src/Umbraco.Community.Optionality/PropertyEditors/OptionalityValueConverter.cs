@@ -58,19 +58,9 @@ public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryAp
 
     public override object? ConvertSourceToIntermediate(IPublishedElement owner, IPublishedPropertyType propertyType, object? source, bool preview)
     {
-        if (source is not string raw || string.IsNullOrWhiteSpace(raw))
-        {
-            return null;
-        }
-
-        try
-        {
-            return JsonSerializer.Deserialize<OptionalityEnvelope>(raw);
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
+        // Also reads values saved before the property was switched to Optionality (see README).
+        (bool hasValue, object? value) = OptionalityDataValueEditor.ReadStored(source);
+        return new OptionalityEnvelope(hasValue, value);
     }
 
     public override object? ConvertIntermediateToObject(
@@ -94,7 +84,7 @@ public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryAp
 
         try
         {
-            var rawInnerSource = ToRawSourceValue(envelope.Value);
+            var rawInnerSource = envelope.Value;
             var innerInter = innerConverter.ConvertSourceToIntermediate(owner, inner, rawInnerSource, preview);
             var result = innerConverter.ConvertIntermediateToObject(owner, inner, referenceCacheLevel, innerInter, preview);
             return Activator.CreateInstance(optionalType, true, result ?? GetDefault(innerType));
@@ -147,7 +137,7 @@ public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryAp
 
         try
         {
-            var innerInter = inner.ConvertSourceToInter(owner, ToRawSourceValue(envelope.Value), preview);
+            var innerInter = inner.ConvertSourceToInter(owner, envelope.Value, preview);
             return new OptionalityDeliveryApiValue(true, inner.ConvertInterToDeliveryApiObject(owner, referenceCacheLevel, innerInter, preview, expanding));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -190,20 +180,6 @@ public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryAp
 
     private static object? GetDefault(Type type) => type.IsValueType ? Activator.CreateInstance(type) : null;
 
-    // Maps the envelope's JSON-encoded inner value back to the CLR shape the inner editor's own
-    // converter expects as "source" (i.e. what it would normally read from raw DB storage):
-    // scalars stay scalars, objects/arrays are re-serialized to their JSON text form.
-    private static object? ToRawSourceValue(JsonElement value) => value.ValueKind switch
-    {
-        JsonValueKind.String => value.GetString(),
-        // Boxed separately: as one conditional expression, a long would be widened to decimal.
-        JsonValueKind.Number => value.TryGetInt64(out var l) ? (object)l : value.GetDecimal(),
-        JsonValueKind.True => true,
-        JsonValueKind.False => false,
-        JsonValueKind.Object or JsonValueKind.Array => value.GetRawText(),
-        _ => null,
-    };
-
     private sealed class InnerResolution((IPublishedPropertyType? Inner, IPropertyValueConverter? Converter) resolved)
     {
         public IPublishedPropertyType? Inner { get; } = resolved.Inner;
@@ -211,14 +187,8 @@ public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryAp
         public IPropertyValueConverter? Converter { get; } = resolved.Converter;
     }
 
-    private class OptionalityEnvelope
-    {
-        [JsonPropertyName("hasValue")]
-        public bool HasValue { get; set; }
-
-        [JsonPropertyName("value")]
-        public JsonElement Value { get; set; }
-    }
+    /// <summary>A stored value: whether it's set, and the wrapped editor's value in its stored form.</summary>
+    private sealed record OptionalityEnvelope(bool HasValue, object? Value);
 }
 
 /// <summary>An Optionality property's value in the Content Delivery API.</summary>

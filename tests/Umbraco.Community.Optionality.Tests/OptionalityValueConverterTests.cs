@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Umbraco.Cms.Core.Models;
 using Umbraco.Cms.Core.Models.PublishedContent;
@@ -78,7 +79,7 @@ public class OptionalityValueConverterTests
             new Lazy<object?>(() => new OptionalityConfiguration { InnerDataTypeKey = InnerKey })));
 
         var converters = new PropertyValueConverterCollection(() => [_innerConverter]);
-        return (new OptionalityValueConverter(_dataTypeService, _contentTypeFactory, converters), outer);
+        return (new OptionalityValueConverter(_dataTypeService, _contentTypeFactory, converters, NullLogger<OptionalityValueConverter>.Instance), outer);
     }
 
     private object? Convert(string? source, bool innerExists = true)
@@ -137,7 +138,7 @@ public class OptionalityValueConverterTests
 
     [Theory]
     [InlineData("\"text\"", typeof(string))]
-    [InlineData("42", typeof(long))]
+    [InlineData("42", typeof(int))]
     [InlineData("1.5", typeof(decimal))]
     [InlineData("true", typeof(bool))]
     public void ScalarInnerValues_ReachTheWrappedConverterAsScalars(string json, Type expectedType)
@@ -166,7 +167,8 @@ public class OptionalityValueConverterTests
     {
         Convert($$"""{"hasValue":true,"value":{{json}}}""");
 
-        Assert.Equal(json, _innerConverter.LastSource);
+        // The same JSON, though not necessarily the same text (e.g. "<" may be escaped).
+        Assert.True(System.Text.Json.Nodes.JsonNode.DeepEquals(System.Text.Json.Nodes.JsonNode.Parse(json), System.Text.Json.Nodes.JsonNode.Parse(Assert.IsType<string>(_innerConverter.LastSource))));
     }
 
     [Fact]

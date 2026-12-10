@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Umbraco.Cms.Core.Models;
 using Umbraco.Cms.Core.Models.PublishedContent;
@@ -69,7 +70,8 @@ public class OptionalityValueConverterVariantTests
         var converter = new OptionalityValueConverter(
             _dataTypeService,
             _contentTypeFactory,
-            new PropertyValueConverterCollection(() => [_innerConverter]));
+            new PropertyValueConverterCollection(() => [_innerConverter]),
+            NullLogger<OptionalityValueConverter>.Instance);
         IPublishedContentType variantPage = Substitute.For<IPublishedContentType>();
         IPublishedContentType otherPage = Substitute.For<IPublishedContentType>();
         IPublishedPropertyType variant = Outer(variantPage, "variantTextstring", ContentVariation.Culture);
@@ -94,7 +96,8 @@ public class OptionalityValueConverterVariantTests
         var converter = new OptionalityValueConverter(
             _dataTypeService,
             _contentTypeFactory,
-            new PropertyValueConverterCollection(() => [_innerConverter]));
+            new PropertyValueConverterCollection(() => [_innerConverter]),
+            NullLogger<OptionalityValueConverter>.Instance);
         IPublishedPropertyType outer = Outer(Substitute.For<IPublishedContentType>(), "prop", ContentVariation.Culture);
 
         converter.GetPropertyValueType(outer);

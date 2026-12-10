@@ -12,11 +12,25 @@ interface OptionalityValue {
   value: unknown;
 }
 
+/**
+ * A value saved before the property was switched to Optionality is the wrapped editor's value on its
+ * own. Treat it as set (unless it's empty), so switching doesn't hide existing content.
+ */
+function toOptionalityValue(value: unknown): OptionalityValue | undefined {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  if (typeof value === "object" && typeof (value as Partial<OptionalityValue>).hasValue === "boolean") {
+    return value as OptionalityValue;
+  }
+  return { hasValue: !(typeof value === "string" && value.trim() === ""), value };
+}
+
 @customElement("optionality-property-editor")
 export class OptionalityPropertyEditorElement extends UmbLitElement implements UmbPropertyEditorUiElement {
   @property({ attribute: false })
-  public set value(value: OptionalityValue | undefined) {
-    this.#value = value;
+  public set value(value: OptionalityValue | unknown) {
+    this.#value = toOptionalityValue(value);
     this.#syncInnerElement();
   }
   public get value(): OptionalityValue | undefined {
