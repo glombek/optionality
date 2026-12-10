@@ -12,6 +12,8 @@ using Umbraco.Cms.Core.PropertyEditors.Validators;
 using Umbraco.Cms.Core.Serialization;
 using Umbraco.Cms.Core.Services;
 using Umbraco.Cms.Core.Strings;
+using Umbraco.Cms.Infrastructure.Serialization;
+using Umbraco.Extensions;
 
 namespace Umbraco.Community.Optionality.PropertyEditors;
 
@@ -30,9 +32,10 @@ namespace Umbraco.Community.Optionality.PropertyEditors;
 /// </remarks>
 public class OptionalityDataValueEditor : DataValueEditor, IDataValueReference, IDataValueTags
 {
-    private const string HasValueKey = "hasValue";
-    private const string ValueKey = "value";
-    private const string DataTypeKey = "dataType";
+    /// <summary>Umbraco's serializer, which converts an <see cref="object"/> value the way the Management
+    /// API does. A fixed instance, so envelopes can be read without an editor (see <see cref="ReadStored"/>)
+    /// and the stored format doesn't depend on how a site configures its own serializer.</summary>
+    private static readonly IJsonSerializer Json = new SystemTextJsonSerializer(new DefaultJsonSerializerEncoderFactory());
 
     private readonly IDataTypeService _dataTypeService;
     private readonly IShortStringHelper _shortStringHelper;
@@ -52,78 +55,56 @@ public class OptionalityDataValueEditor : DataValueEditor, IDataValueReference, 
         Validators.Add(new WrappedEditorValidator(this));
     }
 
-    /// <summary>A wrapped Data Type and its value editor, or null if it's not set or has been deleted.</summary>
-    private (IDataType DataType, IDataValueEditor Editor)? Inner(Guid? innerDataTypeKey)
-    {
-        if (innerDataTypeKey is not Guid key)
-        {
-            return null;
-        }
-
-        if (!_inner.TryGetValue(key, out var inner))
-        {
-            IDataType? dataType = _dataTypeService.GetAsync(key).GetAwaiter().GetResult();
-            inner = dataType?.Editor is { } editor ? (dataType, editor.GetValueEditor(dataType.ConfigurationObject)) : null;
-            _inner[key] = inner;
-        }
-
-        return inner;
-    }
-
-    /// <summary>The wrapped Data Type from an Optionality Data Type's configuration. Umbraco doesn't
-    /// always set <see cref="DataValueEditor.ConfigurationObject"/>, so callers pass what they have.</summary>
-    private (IDataType DataType, IDataValueEditor Editor)? InnerFor(object? configuration) =>
-        Inner((configuration ?? ConfigurationObject) is OptionalityConfiguration config ? config.InnerDataTypeKey : null);
+    /// <summary>The stored envelope, and the editor's (which never sends <see cref="DataType"/>).
+    /// Read with <see cref="Json"/>, <c>Envelope&lt;object&gt;.Value</c> is just what the wrapped editor
+    /// would have been sent unwrapped.</summary>
+    private sealed record Envelope<TValue>(bool HasValue, TValue? Value, Guid? DataType = null);
 
     public override object? FromEditor(ContentPropertyData editorValue, object? currentValue)
     {
-        JsonObject? envelope = ToJsonObject(editorValue.Value);
-        if (envelope is null)
+        if (InnerFor(editorValue.DataTypeConfiguration) is not { } inner)
+        {
+            // No wrapped editor to ask, so store what the editor sent.
+            return base.FromEditor(editorValue, currentValue);
+        }
+
+        if (Read<object>(editorValue.Value) is not { } envelope)
         {
             return null;
         }
 
-        bool hasValue = envelope[HasValueKey]?.GetValueKind() == JsonValueKind.True;
-        object? editorInner = FromJsonNode(envelope[ValueKey]);
-
-        if (InnerFor(editorValue.DataTypeConfiguration) is not { } inner)
-        {
-            // No wrapped editor to ask, so store what the editor sent.
-            return Serialize(hasValue, envelope[ValueKey]?.DeepClone(), null);
-        }
-
-        var innerEditorValue = new ContentPropertyData(editorInner, inner.DataType.ConfigurationObject)
+        var innerEditorValue = new ContentPropertyData(envelope.Value, inner.DataType.ConfigurationObject)
         {
             ContentKey = editorValue.ContentKey,
             PropertyTypeKey = editorValue.PropertyTypeKey,
         };
-        object? currentInner = ReadStored(currentValue).Value;
-        object? stored = inner.Editor.FromEditor(innerEditorValue, currentInner);
+        object? stored = inner.Editor.FromEditor(innerEditorValue, ReadStored(currentValue).Value);
 
-        return Serialize(hasValue, ToStoredNode(stored, inner.Editor.ValueType), inner.DataType.Key);
+        return Json.Serialize(envelope with { Value = AsJson(stored, inner.Editor), DataType = inner.DataType.Key });
     }
 
     public override object? ToEditor(IProperty property, string? culture = null, string? segment = null)
     {
-        object? stored = property.GetValue(culture, segment);
-        (bool hasValue, object? storedInner) = ReadStored(stored);
         IDataType? outer = _dataTypeService.GetAsync(property.PropertyType.DataTypeKey).GetAwaiter().GetResult();
         if (InnerFor(outer?.ConfigurationObject) is not { } inner)
         {
-            // No wrapped editor to ask, so send what's stored in the shape it was saved in: objects
-            // and arrays as JSON, not as a string of JSON, so saving it back doesn't change its shape.
-            return EditorValue(hasValue, FromJsonNode(ToJsonObject(stored)?[ValueKey]));
+            // No wrapped editor to ask, so send what's stored.
+            return base.ToEditor(property, culture, segment);
         }
 
         // The inner editor reads its value from a property, so give it one holding just the inner value.
-        var innerPropertyType = new PropertyType(_shortStringHelper, inner.DataType, property.Alias)
+        (bool hasValue, object? storedInner) = ReadStored(property.GetValue(culture, segment));
+        var innerProperty = new Property(new PropertyType(_shortStringHelper, inner.DataType, property.Alias)
         {
             Variations = property.PropertyType.Variations,
-        };
-        var innerProperty = new Property(innerPropertyType);
+        });
         innerProperty.SetValue(storedInner, culture, segment);
 
-        return EditorValue(hasValue, inner.Editor.ToEditor(innerProperty, culture, segment));
+        return new Dictionary<string, object?>
+        {
+            ["hasValue"] = hasValue,
+            ["value"] = inner.Editor.ToEditor(innerProperty, culture, segment),
+        };
     }
 
     // Validation: DataValueEditor.Validate isn't virtual, so Optionality plugs in through its
@@ -139,16 +120,16 @@ public class OptionalityDataValueEditor : DataValueEditor, IDataValueReference, 
     /// <summary>The editor value when "Has value" is on, as the wrapped editor receives it; otherwise nothing to validate.</summary>
     private static bool TryGetSetValue(object? value, out object? innerValue)
     {
-        JsonObject? envelope = ToJsonObject(value);
-        innerValue = envelope is not null ? FromJsonNode(envelope[ValueKey]) : null;
-        return envelope?[HasValueKey]?.GetValueKind() == JsonValueKind.True;
+        Envelope<object>? envelope = Read<object>(value);
+        innerValue = envelope?.Value;
+        return envelope?.HasValue == true;
     }
 
     private static (string? Text, string ValueType) AsText(object? innerValue) => innerValue switch
     {
-        JsonNode node => (node.ToJsonString(), ValueTypes.Json),
         null => (null, ValueTypes.String),
-        _ => (Convert.ToString(innerValue, CultureInfo.InvariantCulture), ValueTypes.String),
+        string or IConvertible => (Convert.ToString(innerValue, CultureInfo.InvariantCulture), ValueTypes.String),
+        _ => (Json.Serialize(innerValue), ValueTypes.Json),
     };
 
     /// <summary>The wrapped Data Type's value editor, when it's one that can have its own Mandatory and
@@ -167,7 +148,7 @@ public class OptionalityDataValueEditor : DataValueEditor, IDataValueReference, 
                 return result;
             }
 
-            var atValue = new NestedJsonPathValidationResults(ValueKey);
+            var atValue = new NestedJsonPathValidationResults("value");
             atValue.ValidationResults.Add(result);
             var wrapped = new NestedValidationResults();
             wrapped.ValidationResults.Add(atValue);
@@ -227,7 +208,8 @@ public class OptionalityDataValueEditor : DataValueEditor, IDataValueReference, 
     public IEnumerable<UmbracoEntityReference> GetReferences(object? value)
     {
         (bool hasValue, object? storedInner) = ReadStored(value);
-        return hasValue && Inner(ReadDataTypeKey(value) ?? (ConfigurationObject as OptionalityConfiguration)?.InnerDataTypeKey)?.Editor is IDataValueReference references
+        Guid? innerDataTypeKey = Read<JsonNode>(value)?.DataType ?? (ConfigurationObject as OptionalityConfiguration)?.InnerDataTypeKey;
+        return hasValue && Inner(innerDataTypeKey)?.Editor is IDataValueReference references
             ? references.GetReferences(storedInner)
             : [];
     }
@@ -246,31 +228,54 @@ public class OptionalityDataValueEditor : DataValueEditor, IDataValueReference, 
             : [];
     }
 
-    /// <summary>Reads a stored envelope, returning the inner value in the form the wrapped editor stores
-    /// it in: text for JSON-valued editors (as they'd read it from the database), otherwise a scalar.</summary>
-    internal static (bool HasValue, object? Value) ReadStored(object? stored)
+    /// <summary>A wrapped Data Type and its value editor, or null if it's not set or has been deleted.</summary>
+    private (IDataType DataType, IDataValueEditor Editor)? Inner(Guid? innerDataTypeKey)
     {
-        JsonObject? envelope = ToJsonObject(stored);
-        if (envelope is null)
+        if (innerDataTypeKey is not Guid key)
         {
-            return (false, null);
+            return null;
         }
 
-        bool hasValue = envelope[HasValueKey]?.GetValueKind() == JsonValueKind.True;
-        JsonNode? value = envelope[ValueKey];
-        return (hasValue, value switch
+        if (!_inner.TryGetValue(key, out var inner))
         {
-            null => null,
-            JsonObject or JsonArray => value.ToJsonString(),
-            _ => FromJsonNode(value),
-        });
+            IDataType? dataType = _dataTypeService.GetAsync(key).GetAwaiter().GetResult();
+            inner = dataType?.Editor is { } editor ? (dataType, editor.GetValueEditor(dataType.ConfigurationObject)) : null;
+            _inner[key] = inner;
+        }
+
+        return inner;
     }
+
+    /// <summary>The wrapped Data Type from an Optionality Data Type's configuration. Umbraco doesn't
+    /// always set <see cref="DataValueEditor.ConfigurationObject"/>, so callers pass what they have.</summary>
+    private (IDataType DataType, IDataValueEditor Editor)? InnerFor(object? configuration) =>
+        Inner((configuration ?? ConfigurationObject) is OptionalityConfiguration config ? config.InnerDataTypeKey : null);
+
+    /// <summary>An envelope from stored JSON text or the editor's JSON, or null if it isn't one.</summary>
+    private static Envelope<TValue>? Read<TValue>(object? value)
+    {
+        try
+        {
+            return value is not null && Json.TryDeserialize(value, out Envelope<TValue>? envelope) ? envelope : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The stored inner value as the wrapped editor would read it from the database: JSON
+    /// text for objects and arrays, otherwise a scalar.</summary>
+    internal static (bool HasValue, object? Value) ReadStored(object? stored) =>
+        Read<JsonNode>(stored) is { } envelope
+            ? (envelope.HasValue, envelope.Value is JsonValue scalar ? Json.Deserialize<object>(scalar.ToJsonString()) : envelope.Value?.ToJsonString())
+            : (false, null);
 
     /// <summary>JSON-valued editors store JSON text; keeping it as JSON in the envelope (rather than a
     /// string of JSON) keeps the stored value readable and is what <see cref="OptionalityValueConverter"/> expects.</summary>
-    internal static JsonNode? ToStoredNode(object? stored, string? valueType)
+    private static object? AsJson(object? stored, IDataValueEditor editor)
     {
-        if (stored is string text && valueType == ValueTypes.Json && LooksLikeJson(text))
+        if (stored is string text && editor.ValueType == ValueTypes.Json && text.DetectIsJson())
         {
             try
             {
@@ -282,103 +287,6 @@ public class OptionalityDataValueEditor : DataValueEditor, IDataValueReference, 
             }
         }
 
-        return stored switch
-        {
-            null => null,
-            JsonNode node => node.DeepClone(),
-            _ => JsonSerializer.SerializeToNode(stored),
-        };
-    }
-
-    private static bool LooksLikeJson(string text)
-    {
-        string trimmed = text.TrimStart();
-        return trimmed.StartsWith('{') || trimmed.StartsWith('[');
-    }
-
-    private static string Serialize(bool hasValue, JsonNode? value, Guid? innerDataTypeKey)
-    {
-        var envelope = new JsonObject { [HasValueKey] = hasValue, [ValueKey] = value };
-        if (innerDataTypeKey is Guid key)
-        {
-            envelope[DataTypeKey] = key;
-        }
-
-        return envelope.ToJsonString();
-    }
-
-    /// <summary>The wrapped Data Type recorded in a stored envelope, if any.</summary>
-    internal static Guid? ReadDataTypeKey(object? stored) =>
-        ToJsonObject(stored)?[DataTypeKey] is JsonValue key && key.TryGetValue(out string? text) && Guid.TryParse(text, out Guid guid)
-            ? guid
-            : null;
-
-    private static Dictionary<string, object?> EditorValue(bool hasValue, object? value) =>
-        new() { [HasValueKey] = hasValue, [ValueKey] = value };
-
-    /// <summary>The envelope as JSON, whether it arrives as stored text or as whatever shape the
-    /// Management API deserialized the editor's value into.</summary>
-    private static JsonObject? ToJsonObject(object? value)
-    {
-        try
-        {
-            JsonNode? node = value switch
-            {
-                null => null,
-                JsonObject obj => obj,
-                JsonNode other => other,
-                string text when !string.IsNullOrWhiteSpace(text) => JsonNode.Parse(text),
-                string => null,
-                JsonElement element => JsonNode.Parse(element.GetRawText()),
-                _ => JsonSerializer.SerializeToNode(value),
-            };
-            return node as JsonObject;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
-
-    /// <summary>Gives the wrapped editor its value in the shapes it gets from the Management API:
-    /// scalars as .NET values, objects and arrays as JSON nodes.</summary>
-    private static object? FromJsonNode(JsonNode? node)
-    {
-        if (node is null)
-        {
-            return null;
-        }
-
-        if (node is JsonObject or JsonArray)
-        {
-            return node.DeepClone();
-        }
-
-        JsonValue value = node.AsValue();
-        return value.GetValueKind() switch
-        {
-            JsonValueKind.String => value.GetValue<string>(),
-            JsonValueKind.True => true,
-            JsonValueKind.False => false,
-            JsonValueKind.Number => FromJsonNumber(value.ToJsonString()),
-            _ => null,
-        };
-    }
-
-    /// <summary>Whole numbers as long, others as decimal, or double when they're outside decimal's range
-    /// (e.g. 1e30). Parsed from the text, as a JsonValue made from an int won't give itself up as a long.</summary>
-    private static object FromJsonNumber(string text)
-    {
-        if (long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out long whole))
-        {
-            return whole;
-        }
-
-        if (decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out decimal fraction))
-        {
-            return fraction;
-        }
-
-        return double.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture);
+        return stored;
     }
 }
