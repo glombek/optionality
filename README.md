@@ -14,8 +14,10 @@ In Razor, an Optionality property is an `Optional<T>`, where `T` is whatever the
 
 ## Install
 
+It's a pre-release, so include pre-releases when you install it:
+
 ```sh
-dotnet add package Umbraco.Community.Optionality
+dotnet add package Umbraco.Community.Optionality --prerelease
 ```
 
 It supports Umbraco 18.
@@ -34,4 +36,4 @@ This package is pre-release. Known gaps are tracked in the [roadmap](https://git
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+See [CONTRIBUTING.md](https://github.com/glombek/optionality/blob/main/CONTRIBUTING.md).

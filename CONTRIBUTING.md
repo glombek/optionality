@@ -8,7 +8,7 @@ Issues labelled `ai-contrib-welcome` are scoped so they can be done on their own
 
 ## Getting set up
 
-You need the .NET 10 SDK and Node.js 22 or later.
+You need the .NET 10 SDK and Node.js 24.13 or later (with npm 11), which the Umbraco backoffice packages need.
 
 ```sh
 cd src/Umbraco.Community.Optionality/Client
@@ -24,10 +24,10 @@ While working on the client, `npm run watch` in `Client` rebuilds on change.
 
 ## Trying it out
 
-`src/Umbraco.Community.Optionality.Demo` is an Umbraco site that references the package. Run it with `dotnet run` from that folder. See the README for what it sets up.
+`src/Umbraco.Community.Optionality.Demo` is an Umbraco site that references the package. Run it with `dotnet run` from that folder, install Umbraco when it asks, then create an Optionality Data Type (see "Set up" in the README) and add it to a Document Type to try it.
 
 ## Before opening a pull request
 
-- `dotnet build Umbraco.Community.Optionality.slnx` and the tests (`dotnet test`) pass.
+- `dotnet build Umbraco.Community.Optionality.slnx` succeeds, and so does `dotnet test` once there are tests for what you've changed.
 - If you've changed the backoffice, check it in the Demo.
 - Keep stored values backwards compatible: sites may already have Optionality values saved as `{ "hasValue": …, "value": … }`.
