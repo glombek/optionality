@@ -115,5 +115,10 @@
             </tr>
         </table>
     }
+
+    @foreach (IPublishedContent child in Model.Children())
+    {
+        <p><a href="@child.Url()">@child.Name</a>: culture-variant properties.</p>
+    }
 </body>
 </html>

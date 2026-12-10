@@ -1,5 +1,5 @@
-using System.Collections.Concurrent;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Umbraco.Cms.Core.Models.PublishedContent;
@@ -17,10 +17,12 @@ public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryAp
     private readonly PropertyValueConverterCollection _converters;
     private readonly ILogger<OptionalityValueConverter> _logger;
 
-    // Keyed by the outer property's own data type id. Resolved once per data type and reused;
-    // if a Data Type's wrapped inner editor is changed, the site needs restarting for this to pick it up
-    // (matches Umbraco's own PublishedDataType immutability model - see its class remarks).
-    private readonly ConcurrentDictionary<int, (IPublishedPropertyType? Inner, IPropertyValueConverter? Converter)> _innerCache = new();
+    // Keyed by the outer published property type, not its Data Type id: several properties can share
+    // one Optionality Data Type with different content types, aliases and variations, and each needs
+    // its own inner property type. Umbraco builds new published property types when their Data Type
+    // changes, so an entry never outlives the Data Type it was resolved from, and goes with its
+    // property type.
+    private readonly ConditionalWeakTable<IPublishedPropertyType, InnerResolution> _innerCache = new();
 
     public OptionalityValueConverter(
         IDataTypeService dataTypeService,
@@ -162,8 +164,8 @@ public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryAp
 
     private (IPublishedPropertyType? Inner, IPropertyValueConverter? Converter) ResolveInner(IPublishedPropertyType propertyType)
     {
-        var dataTypeId = propertyType.DataType.Id;
-        return _innerCache.GetOrAdd(dataTypeId, _ => ResolveInnerUncached(propertyType));
+        var resolution = _innerCache.GetValue(propertyType, p => new InnerResolution(ResolveInnerUncached(p)));
+        return (resolution.Inner, resolution.Converter);
     }
 
     private (IPublishedPropertyType? Inner, IPropertyValueConverter? Converter) ResolveInnerUncached(IPublishedPropertyType propertyType)
@@ -201,6 +203,13 @@ public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryAp
         JsonValueKind.Object or JsonValueKind.Array => value.GetRawText(),
         _ => null,
     };
+
+    private sealed class InnerResolution((IPublishedPropertyType? Inner, IPropertyValueConverter? Converter) resolved)
+    {
+        public IPublishedPropertyType? Inner { get; } = resolved.Inner;
+
+        public IPropertyValueConverter? Converter { get; } = resolved.Converter;
+    }
 
     private class OptionalityEnvelope
     {

@@ -1,0 +1,69 @@
+﻿@using Umbraco.Cms.Core.Services
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage
+@inject ILanguageService LanguageService
+@{
+    Layout = null;
+    string[] cultures = (await LanguageService.GetAllAsync()).Select(l => l.IsoCode).ToArray();
+
+    // Optional<T> for any T: read HasValue and Value without knowing the wrapped editor's type.
+    (bool HasValue, object? Value) Read(IPublishedProperty property, string? culture)
+    {
+        object? optional = property.GetValue(culture);
+        Type? type = optional?.GetType();
+        return type is { IsGenericType: true }
+            ? ((bool)type.GetProperty("HasValue")!.GetValue(optional)!, type.GetProperty("Value")!.GetValue(optional))
+            : (false, null);
+    }
+}
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@Model.Name</title>
+    <style>
+        body { font-family: system-ui, sans-serif; max-width: 60rem; margin: 2rem auto; padding: 0 1rem; color: #1b264f; }
+        table { border-collapse: collapse; width: 100%; }
+        th, td { text-align: left; padding: .5rem .75rem; border-bottom: 1px solid #e0e0e0; vertical-align: top; }
+        .none { color: #888; font-style: italic; }
+    </style>
+</head>
+<body>
+    <h1>@Model.Name</h1>
+    <p>Culture-variant Optionality properties: "Has value" and the value are stored per culture. The shared property is the same in every culture.</p>
+    <table>
+        <thead>
+            <tr>
+                <th>Property</th>
+                @foreach (string culture in cultures)
+                {
+                    <th>@culture</th>
+                }
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (IPublishedProperty property in Model.Properties)
+            {
+                <tr>
+                    <td>@property.PropertyType.Alias</td>
+                    @foreach (string culture in cultures)
+                    {
+                        (bool hasValue, object? value) = Read(property, property.PropertyType.VariesByCulture() ? culture : null);
+                        <td>
+                            @if (hasValue)
+                            {
+                                @(value switch { null => "null", string s => $"\"{s}\"", _ => value.ToString() })
+                            }
+                            else
+                            {
+                                <span class="none">No value</span>
+                            }
+                        </td>
+                    }
+                </tr>
+            }
+        </tbody>
+    </table>
+    <p><a href="/">Back to the demo page</a></p>
+</body>
+</html>
