@@ -1,20 +1,20 @@
 ﻿@using Umbraco.Cms.Core.Services
-@using Umbraco.Community.Optionality.PropertyEditors
-@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage<OptionalityVariantDemo>
 @inject ILanguageService LanguageService
 @{
     Layout = null;
     string[] cultures = (await LanguageService.GetAllAsync()).Select(l => l.IsoCode).ToArray();
 
-    // Not set is null; an Optional<T> is set, with its Value; anything else is a value that's set.
-    (bool HasValue, object? Value) Read(IPublishedProperty property, string? culture)
-    {
-        object? value = property.GetValue(culture);
-        Type? type = value?.GetType();
-        return type is { IsGenericType: true } && type.GetGenericTypeDefinition() == typeof(Optional<>)
-            ? (true, type.GetProperty(nameof(Optional<object>.Value))!.GetValue(value))
-            : (value is not null, value);
-    }
+    // The model's properties read the request's culture, so other cultures are read by alias, as the
+    // same type as the model's property. Not set is null.
+    object? InCulture<T>(T property, string alias, string culture) => Model.Value<T>(alias, culture);
+
+    (string Name, Func<string, object?> Read)[] rows =
+    [
+        (nameof(Model.VariantTextstring), culture => InCulture(Model.VariantTextstring, "variantTextstring", culture)),
+        (nameof(Model.VariantToggle), culture => InCulture(Model.VariantToggle, "variantToggle", culture)),
+        (nameof(Model.InvariantTextstring), _ => Model.InvariantTextstring),
+    ];
 }
 <!doctype html>
 <html lang="en">
@@ -26,6 +26,7 @@
         body { font-family: system-ui, sans-serif; max-width: 60rem; margin: 2rem auto; padding: 0 1rem; color: #1b264f; }
         table { border-collapse: collapse; width: 100%; }
         th, td { text-align: left; padding: .5rem .75rem; border-bottom: 1px solid #e0e0e0; vertical-align: top; }
+        code { background: #f3f3f5; padding: .1rem .3rem; border-radius: 3px; }
         .none { color: #888; font-style: italic; }
     </style>
 </head>
@@ -43,21 +44,27 @@
             </tr>
         </thead>
         <tbody>
-            @foreach (IPublishedProperty property in Model.Properties)
+            @foreach ((string name, Func<string, object?> read) in rows)
             {
                 <tr>
-                    <td>@property.PropertyType.Alias</td>
+                    <td><code>Model.@name</code></td>
                     @foreach (string culture in cultures)
                     {
-                        (bool hasValue, object? value) = Read(property, property.PropertyType.VariesByCulture() ? culture : null);
                         <td>
-                            @if (hasValue)
+                            @switch (read(culture))
                             {
-                                @(value switch { null => "null", string s => $"\"{s}\"", _ => value.ToString() })
-                            }
-                            else
-                            {
-                                <span class="none">No value</span>
+                                case null:
+                                    <span class="none">No value</span>
+                                    break;
+                                case string s:
+                                    @($"\"{s}\"")
+                                    break;
+                                case bool b:
+                                    @(b ? "true" : "false")
+                                    break;
+                                case object value:
+                                    @value
+                                    break;
                             }
                         </td>
                     }
@@ -65,6 +72,6 @@
             }
         </tbody>
     </table>
-    <p><a href="/">Back to the demo page</a></p>
+    <p><a href="@(Model.Parent<OptionalityDemo>()?.Url() ?? "/")">Back to the demo page</a></p>
 </body>
 </html>

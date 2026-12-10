@@ -165,7 +165,7 @@ public class DemoSiteSeeder(
                 EditorUiAlias = "Umb.PropertyEditorUi.BlockList",
                 ConfigurationData = new Dictionary<string, object>
                 {
-                    ["blocks"] = new[] { new Dictionary<string, object> { ["contentElementTypeKey"] = blockElement.Key, ["label"] = "{{ text }}" } },
+                    ["blocks"] = new[] { new Dictionary<string, object> { ["contentElementTypeKey"] = blockElement.Key, ["label"] = "${ text }" } },
                 },
             };
         if (blockList.HasIdentity)

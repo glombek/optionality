@@ -154,6 +154,8 @@ A second page, **Variant demo**, adds a Danish language and culture-variant Opti
 
 The schema and sample content come from `DemoSite/DemoSiteSeeder.cs`, which only creates what's missing, so backoffice changes survive restarts.
 
+The pages use Models Builder models, in `SourceCodeAuto` mode: they're written to `src/Umbraco.Community.Optionality.Demo/umbraco/models` when a Document Type changes, and committed, so rebuild after changing the schema.
+
 ## Building
 
 `dotnet build` (and `dotnet pack`) also builds the backoffice client in `src/Umbraco.Community.Optionality/Client` with npm, so you need Node.js 24.13 or later (with npm 11), which the Umbraco backoffice packages need. It's skipped when nothing in the client has changed. To work on the client with `npm run watch` instead, build with `-p:OptionalityBuildClient=false`.

@@ -3,22 +3,39 @@
 @using Umbraco.Cms.Core.Models.Blocks
 @using Umbraco.Cms.Core.Strings
 @using Umbraco.Community.Optionality.PropertyEditors
-@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage<OptionalityDemo>
 @{
     Layout = null;
 
-    // Not set is null. When set, most properties are the wrapped editor's value, but where null could
-    // also mean "set to nothing" (e.g. a single picker) they're an Optional<T>, whose Value may be null.
-    (bool HasValue, object? Value) Read(IPublishedProperty property)
+    Row[] rows =
+    [
+        Row.Of(nameof(Model.OptionalToggle), Model.OptionalToggle),
+        Row.Of(nameof(Model.OptionalTextstring), Model.OptionalTextstring),
+        Row.Of(nameof(Model.OptionalTextarea), Model.OptionalTextarea),
+        Row.Of(nameof(Model.OptionalInteger), Model.OptionalInteger),
+        Row.Of(nameof(Model.OptionalContentPicker), Model.OptionalContentPicker),
+        Row.Of(nameof(Model.OptionalMediaPicker), Model.OptionalMediaPicker),
+        Row.Of(nameof(Model.OptionalMultiUrlPicker), Model.OptionalMultiUrlPicker),
+        Row.Of(nameof(Model.OptionalRichText), Model.OptionalRichText),
+        Row.Of(nameof(Model.OptionalBlockList), Model.OptionalBlockList),
+    ];
+}
+@functions {
+    // Not set is null. An Optional<T> is set, and its Value may be null ("set to nothing").
+    private record Row(string Name, string Type, bool IsSet, object? Value)
     {
-        object? value = property.GetValue();
-        Type? type = value?.GetType();
-        return type is { IsGenericType: true } && type.GetGenericTypeDefinition() == typeof(Optional<>)
-            ? (true, type.GetProperty(nameof(Optional<object>.Value))!.GetValue(value))
-            : (value is not null, value);
+        public static Row Of<T>(string name, T value) => new(name, TypeName(typeof(T)), value is not null, value);
+
+        public static Row Of<T>(string name, Optional<T>? optional) =>
+            new(name, TypeName(typeof(Optional<T>)), optional is not null, optional is null ? null : optional.Value);
+
+        private static string TypeName(Type type) =>
+            Nullable.GetUnderlyingType(type) is { } underlying ? $"{TypeName(underlying)}?"
+            : type.IsGenericType ? $"{type.Name[..type.Name.IndexOf('`')]}<{string.Join(", ", type.GetGenericArguments().Select(TypeName))}>"
+            : type.Name;
     }
 
-    string Describe(object? value) => value switch
+    private static string Describe(object? value) => value switch
     {
         null => "null",
         string s when s.Length == 0 => "\"\" (empty text)",
@@ -26,9 +43,10 @@
         bool b => b ? "true" : "false",
         IPublishedContent content => $"{content.Name} ({content.ContentType.Alias})",
         Link link => $"{link.Name} → {link.Url}",
-        BlockListItem block => block.Content.Value<string>("text") ?? block.Content.ContentType.Alias,
+        BlockListItem { Content: OptionalityDemoBlock block } => block.Text ?? string.Empty,
+        BlockListItem block => block.Content.ContentType.Alias,
         IHtmlEncodedString html => html.ToHtmlString() ?? string.Empty,
-        IEnumerable items and not string => $"[{string.Join(", ", items.Cast<object?>().Select(Describe))}]",
+        IEnumerable items => $"[{string.Join(", ", items.Cast<object?>().Select(Describe))}]",
         _ => value.ToString() ?? string.Empty,
     };
 }
@@ -60,27 +78,26 @@
             <tr><th>Property</th><th>Set</th><th>Value</th></tr>
         </thead>
         <tbody>
-            @foreach (IPublishedProperty property in Model.Properties)
+            @foreach (Row row in rows)
             {
-                (bool hasValue, object? value) = Read(property);
                 <tr>
                     <td>
-                        @property.PropertyType.Alias
-                        <div class="type">@property.PropertyType.ModelClrType.ToString().Replace("Umbraco.Community.Optionality.PropertyEditors.", "")</div>
+                        <code>Model.@row.Name</code>
+                        <div class="type">@row.Type</div>
                     </td>
-                    <td>@hasValue</td>
+                    <td>@row.IsSet</td>
                     <td>
-                        @if (!hasValue)
+                        @if (!row.IsSet)
                         {
                             <span class="none">No value</span>
                         }
-                        else if (value is IHtmlEncodedString html)
+                        else if (row.Value is IHtmlEncodedString html)
                         {
                             @Html.Raw(html.ToHtmlString())
                         }
                         else
                         {
-                            @Describe(value)
+                            @Describe(row.Value)
                         }
                     </td>
                 </tr>
@@ -88,42 +105,39 @@
         </tbody>
     </table>
 
-    @if (Model is OptionalityDemo demo)
-    {
-        <h2>Using the values</h2>
-        <table>
-            <tr>
-                <td><code>demo.OptionalTextstring ?? demo.Name</code><br /><span class="type">An override: set (even if empty) wins, otherwise fall back</span></td>
-                <td>"@(demo.OptionalTextstring ?? demo.Name)"</td>
-            </tr>
-            <tr>
-                <td><code>demo.OptionalTextarea ?? "(not set)"</code></td>
-                <td>@(demo.OptionalTextarea ?? "(not set)")</td>
-            </tr>
-            <tr>
-                <td><code>demo.OptionalToggle is null ? "not answered" : demo.OptionalToggle.Value ? "yes" : "no"</code><br /><span class="type">A <code>bool?</code>: yes, no or not answered</span></td>
-                <td>@(demo.OptionalToggle is null ? "not answered" : demo.OptionalToggle.Value ? "yes" : "no")</td>
-            </tr>
-            <tr>
-                <td><code>demo.OptionalInteger + 1</code><br /><span class="type">An <code>int?</code>, so null when not set</span></td>
-                <td>@(demo.OptionalInteger + 1)</td>
-            </tr>
-            <tr>
-                <td><code>demo.OptionalContentPicker is { } picked ? picked.Value?.Name ?? "(set to nothing)" : "(not set)"</code><br /><span class="type">An <code>Optional&lt;IPublishedContent&gt;</code>: <code>??</code> doesn't work with interfaces</span></td>
-                <td>@(demo.OptionalContentPicker is { } picked ? picked.Value?.Name ?? "(set to nothing)" : "(not set)")</td>
-            </tr>
-            <tr>
-                <td><code>Model.Value&lt;int?&gt;("optionalInteger")</code><br /><span class="type">Without Models Builder</span></td>
-                <td>@(Model.Value<int?>("optionalInteger")?.ToString() ?? "null")</td>
-            </tr>
-            <tr>
-                <td><code>@@demo.OptionalTextarea</code><br /><span class="type">Writes nothing when not set</span></td>
-                <td>"@demo.OptionalTextarea"</td>
-            </tr>
-        </table>
-    }
+    <h2>Using the values</h2>
+    <table>
+        <tr>
+            <td><code>Model.OptionalTextstring ?? Model.Name</code><br /><span class="type">An override: set (even if empty) wins, otherwise fall back</span></td>
+            <td>"@(Model.OptionalTextstring ?? Model.Name)"</td>
+        </tr>
+        <tr>
+            <td><code>Model.OptionalTextarea ?? "(not set)"</code></td>
+            <td>@(Model.OptionalTextarea ?? "(not set)")</td>
+        </tr>
+        <tr>
+            <td><code>Model.OptionalToggle is null ? "not answered" : Model.OptionalToggle.Value ? "yes" : "no"</code><br /><span class="type">A <code>bool?</code>: yes, no or not answered</span></td>
+            <td>@(Model.OptionalToggle is null ? "not answered" : Model.OptionalToggle.Value ? "yes" : "no")</td>
+        </tr>
+        <tr>
+            <td><code>Model.OptionalInteger + 1</code><br /><span class="type">An <code>int?</code>, so null when not set</span></td>
+            <td>@(Model.OptionalInteger + 1)</td>
+        </tr>
+        <tr>
+            <td><code>Model.OptionalContentPicker is { } picked ? picked.Value?.Name ?? "(set to nothing)" : "(not set)"</code><br /><span class="type">An <code>Optional&lt;IPublishedContent&gt;</code>: <code>??</code> doesn't work with interfaces</span></td>
+            <td>@(Model.OptionalContentPicker is { } picked ? picked.Value?.Name ?? "(set to nothing)" : "(not set)")</td>
+        </tr>
+        <tr>
+            <td><code>Model.Value&lt;int?&gt;("optionalInteger")</code><br /><span class="type">Without Models Builder</span></td>
+            <td>@(Model.Value<int?>("optionalInteger")?.ToString() ?? "null")</td>
+        </tr>
+        <tr>
+            <td><code>@@Model.OptionalTextarea</code><br /><span class="type">Writes nothing when not set</span></td>
+            <td>"@Model.OptionalTextarea"</td>
+        </tr>
+    </table>
 
-    @foreach (IPublishedContent child in Model.Children())
+    @foreach (OptionalityVariantDemo child in Model.Children<OptionalityVariantDemo>() ?? [])
     {
         <p><a href="@child.Url()">@child.Name</a>: culture-variant properties.</p>
     }
