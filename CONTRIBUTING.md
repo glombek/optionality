@@ -24,7 +24,7 @@ While working on the client, `npm run watch` in `Client` rebuilds on change.
 
 ## Trying it out
 
-`src/Umbraco.Community.Optionality.Demo` is an Umbraco site that references the package. Run it with `dotnet run` from that folder, install Umbraco when it asks, then create an Optionality Data Type (see "Set up" in the README) and add it to a Document Type to try it.
+`src/Umbraco.Community.Optionality.Demo` is an Umbraco site that references the package. Run it with `dotnet run` from that folder: on first run it installs itself into SQLite and creates a sample page using Optionality properties. "Run the demo" in the README has the URLs and login.
 
 ## Before opening a pull request
 
