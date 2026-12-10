@@ -239,6 +239,60 @@ public class OptionalityDataValueEditorTests
     }
 
     [Theory]
+    [InlineData("Some text", true)]
+    [InlineData("", false)]
+    [InlineData("   ", false)]
+    [InlineData("[\"umb://document/abc\"]", true)]
+    [InlineData("{\"markup\":\"<p>Hi</p>\"}", true)]
+    public void ReadStored_AValueSavedBeforeSwitchingToOptionality_IsReadAsIs(string stored, bool expectedHasValue)
+    {
+        (bool hasValue, object? value) = OptionalityDataValueEditor.ReadStored(stored);
+
+        Assert.Equal(expectedHasValue, hasValue);
+        Assert.Equal(stored, value);
+    }
+
+    [Fact]
+    public void ReadStored_ScalarsSavedBeforeSwitching_AreSet()
+    {
+        Assert.Equal((true, (object?)42), OptionalityDataValueEditor.ReadStored(42));
+        Assert.Equal((true, (object?)1.5m), OptionalityDataValueEditor.ReadStored(1.5m));
+        Assert.Equal((false, (object?)null), OptionalityDataValueEditor.ReadStored(null));
+    }
+
+    [Fact]
+    public void ReadStored_AnEnvelope_IsStillReadAsAnEnvelope()
+    {
+        Assert.Equal((false, (object?)"draft"), OptionalityDataValueEditor.ReadStored("""{"hasValue":false,"value":"draft"}"""));
+        Assert.Equal((true, (object?)"[1,2]"), OptionalityDataValueEditor.ReadStored("""{"hasValue":true,"value":[1,2]}"""));
+    }
+
+    [Fact]
+    public async Task ToEditor_AValueSavedBeforeSwitching_IsShownAsSet()
+    {
+        var editor = CreateEditor();
+        IDataType outer = (await _dataTypeService.GetAsync(OuterKey))!;
+        var property = new Property(new PropertyType(_shortStringHelper, outer, "picker") { DataTypeKey = OuterKey });
+        property.SetValue($"umb://document/{PickedKey:N}");
+
+        var value = Assert.IsType<Dictionary<string, object?>>(editor.ToEditor(property));
+
+        Assert.Equal(true, value["hasValue"]);
+        Assert.Equal(PickedKey.ToString(), value["value"]);
+    }
+
+    [Fact]
+    public void FromEditor_APlainValue_IsStoredAsSet()
+    {
+        var editor = CreateEditor();
+
+        JsonObject envelope = Parse(editor.FromEditor(new ContentPropertyData(PickedKey.ToString(), Configuration), null));
+
+        Assert.True(envelope["hasValue"]!.GetValue<bool>());
+        Assert.Equal($"umb://document/{PickedKey:N}", envelope["value"]!.GetValue<string>());
+    }
+
+    [Theory]
     [InlineData("42", typeof(int))]
     [InlineData("5000000000", typeof(long))]
     [InlineData("1.5", typeof(double))]
@@ -343,12 +397,12 @@ public class OptionalityDataValueEditorTests
         _dataTypeService.GetAsync(unconfiguredKey).Returns(unconfigured);
         Property property = await StoredPropertyAsync("""{"hasValue":true,"value":{"markup":"<p>Hi</p>","blocks":null}}""", unconfiguredKey);
 
-        var value = Assert.IsType<JsonObject>(editor.ToEditor(property));
+        var value = Assert.IsType<Dictionary<string, object?>>(editor.ToEditor(property));
 
         // An object, not a string of JSON, so saving it back doesn't change its shape.
         JsonObject inner = Assert.IsType<JsonObject>(value["value"]);
         Assert.Equal("<p>Hi</p>", inner["markup"]!.GetValue<string>());
-        Assert.True(value["hasValue"]!.GetValue<bool>());
+        Assert.Equal(true, value["hasValue"]);
     }
 
     [Fact]
@@ -458,6 +512,53 @@ public class OptionalityDataValueEditorTests
         Property property = await StoredPropertyAsync(stored, OuterKey);
         var value = Assert.IsType<Dictionary<string, object?>>(editor.ToEditor(property));
         Assert.Equal(PickedKey, Guid.Parse(value["value"]!.ToString()!));
+    }
+
+    [Fact]
+    public async Task ToEditor_WithoutAWrappedDataType_AValueSavedBeforeSwitching_IsSentAsItIs()
+    {
+        var editor = CreateEditor();
+        Guid unconfiguredKey = Guid.NewGuid();
+        IDataType unconfigured = Substitute.For<IDataType>();
+        unconfigured.Key.Returns(unconfiguredKey);
+        unconfigured.ConfigurationObject.Returns(new OptionalityConfiguration());
+        _dataTypeService.GetAsync(unconfiguredKey).Returns(unconfigured);
+        Property property = await StoredPropertyAsync("Some text", unconfiguredKey);
+
+        var value = Assert.IsType<Dictionary<string, object?>>(editor.ToEditor(property));
+
+        Assert.Equal(true, value["hasValue"]);
+        Assert.Equal("Some text", value["value"]);
+    }
+
+    [Theory]
+    [InlineData("[1,2]", typeof(JsonArray))]
+    [InlineData("""{"markup":"<p>Hi</p>"}""", typeof(JsonObject))]
+    [InlineData("[not json", typeof(string))]
+    [InlineData("{ also not json }", typeof(string))]
+    public async Task ToEditor_WithoutAWrappedDataType_JsonSavedBeforeSwitching_IsSentAsJson(string stored, Type expected)
+    {
+        var editor = CreateEditor();
+        Guid unconfiguredKey = Guid.NewGuid();
+        IDataType unconfigured = Substitute.For<IDataType>();
+        unconfigured.Key.Returns(unconfiguredKey);
+        unconfigured.ConfigurationObject.Returns(new OptionalityConfiguration());
+        _dataTypeService.GetAsync(unconfiguredKey).Returns(unconfigured);
+        Property property = await StoredPropertyAsync(stored, unconfiguredKey);
+
+        var value = Assert.IsType<Dictionary<string, object?>>(editor.ToEditor(property));
+
+        // Objects and arrays as JSON, not as a string of JSON, so saving it back doesn't change its shape.
+        Assert.Equal(true, value["hasValue"]);
+        Assert.IsType(expected, value["value"]);
+        if (value["value"] is JsonNode node)
+        {
+            Assert.True(JsonNode.DeepEquals(JsonNode.Parse(stored), node));
+        }
+        else
+        {
+            Assert.Equal(stored, value["value"]);
+        }
     }
 
     private sealed class ActivatorDataValueEditorFactory(IServiceProvider services) : IDataValueEditorFactory

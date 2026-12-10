@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Umbraco.Cms.Core.IO;
 using Umbraco.Cms.Core.Models;
 using Umbraco.Cms.Core.Models.Editors;
@@ -24,6 +25,8 @@ namespace Umbraco.Community.Optionality.PropertyEditors;
 /// or configuration — so saved envelopes also record the wrapped Data Type's key
 /// (<c>"dataType"</c>), the way block editors record each block's content type. Values saved before
 /// that (or written directly) report no references until they're saved again.</para>
+/// <para>A value saved before the property was switched to Optionality isn't an envelope. It's read as
+/// set (unless it's empty) with the value as it is, so switching doesn't lose content.</para>
 /// </remarks>
 public class OptionalityDataValueEditor : DataValueEditor, IDataValueReference, IDataValueTags
 {
@@ -51,20 +54,26 @@ public class OptionalityDataValueEditor : DataValueEditor, IDataValueReference, 
 
     /// <summary>The stored envelope, and the editor's (which never sends <see cref="DataType"/>).
     /// Read with <see cref="Json"/>, <c>Envelope&lt;object&gt;.Value</c> is just what the wrapped editor
-    /// would have been sent unwrapped.</summary>
-    private sealed record Envelope<TValue>(bool HasValue, TValue? Value, Guid? DataType = null);
+    /// would have been sent unwrapped. Without a boolean <c>hasValue</c> it isn't an envelope.</summary>
+    private sealed record Envelope<TValue>(
+        [property: JsonRequired] bool HasValue,
+        TValue? Value,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? DataType = null);
 
     public override object? FromEditor(ContentPropertyData editorValue, object? currentValue)
     {
+        if (editorValue.Value is null)
+        {
+            return null;
+        }
+
+        // Callers that don't know about Optionality (e.g. an import, or the API with a plain value)
+        // send the wrapped editor's value on its own: treat it as set, as for values saved before the switch.
+        Envelope<object> envelope = Read<object>(editorValue.Value) ?? new(IsSet(editorValue.Value), editorValue.Value);
         if (InnerFor(editorValue.DataTypeConfiguration) is not { } inner)
         {
             // No wrapped editor to ask, so store what the editor sent.
-            return base.FromEditor(editorValue, currentValue);
-        }
-
-        if (Read<object>(editorValue.Value) is not { } envelope)
-        {
-            return null;
+            return Json.Serialize(envelope);
         }
 
         var innerEditorValue = new ContentPropertyData(envelope.Value, inner.DataType.ConfigurationObject)
@@ -74,25 +83,21 @@ public class OptionalityDataValueEditor : DataValueEditor, IDataValueReference, 
         };
         object? stored = inner.Editor.FromEditor(innerEditorValue, ReadStored(currentValue).Value);
 
-        return Json.Serialize(envelope with { Value = AsJson(stored, inner.Editor), DataType = inner.DataType.Key });
+        return Json.Serialize(envelope with { Value = inner.Editor.ValueType.InvariantEquals(ValueTypes.Json) ? AsJson(stored) : stored, DataType = inner.DataType.Key });
     }
 
     public override object? ToEditor(IProperty property, string? culture = null, string? segment = null)
     {
         IDataType? outer = _dataTypeService.GetAsync(property.PropertyType.DataTypeKey).GetAwaiter().GetResult();
+        (bool hasValue, object? storedInner) = ReadStored(property.GetValue(culture, segment));
         if (InnerFor(outer?.ConfigurationObject) is not { } inner)
         {
-            // No wrapped editor to ask, so send what's stored, or an empty envelope if nothing is
-            // (the base editor would send an empty string, which the editor can't read as one).
-            return base.ToEditor(property, culture, segment) switch
-            {
-                null or "" => EmptyEditorValue(),
-                var value => value,
-            };
+            // No wrapped editor to ask, so send what's stored, with objects and arrays as JSON rather
+            // than a string of JSON, so saving it back doesn't change its shape.
+            return new Dictionary<string, object?> { ["hasValue"] = hasValue, ["value"] = AsJson(storedInner) };
         }
 
         // The inner editor reads its value from a property, so give it one holding just the inner value.
-        (bool hasValue, object? storedInner) = ReadStored(property.GetValue(culture, segment));
         var innerProperty = new Property(new PropertyType(_shortStringHelper, inner.DataType, property.Alias)
         {
             Variations = property.PropertyType.Variations,
@@ -105,12 +110,6 @@ public class OptionalityDataValueEditor : DataValueEditor, IDataValueReference, 
             ["value"] = inner.Editor.ToEditor(innerProperty, culture, segment),
         };
     }
-
-    private static Dictionary<string, object?> EmptyEditorValue() => new()
-    {
-        ["hasValue"] = false,
-        ["value"] = null,
-    };
 
     /// <summary>The element types the wrapped editor is configured with (for a wrapped Block List or
     /// Block Grid), so Umbraco knows they're in use.</summary>
@@ -177,11 +176,12 @@ public class OptionalityDataValueEditor : DataValueEditor, IDataValueReference, 
     }
 
     /// <summary>The stored inner value as the wrapped editor would read it from the database: JSON
-    /// text for objects and arrays, otherwise a scalar.</summary>
+    /// text for objects and arrays, otherwise a scalar. A value that isn't an envelope was saved before
+    /// the switch to Optionality, so it's the inner value itself.</summary>
     internal static (bool HasValue, object? Value) ReadStored(object? stored) =>
         Read<JsonNode>(stored) is { } envelope
             ? (envelope.HasValue, envelope.Value is JsonValue scalar ? ReadScalar(scalar) : envelope.Value?.ToJsonString())
-            : (false, null);
+            : (IsSet(stored), stored);
 
     /// <summary>A stored scalar. Numbers are read as precisely as they were stored (int, long, then
     /// decimal, so a decimal with more than 15 significant digits isn't rounded through a double), and
@@ -214,11 +214,22 @@ public class OptionalityDataValueEditor : DataValueEditor, IDataValueReference, 
         return Json.Deserialize<object>(scalar.ToJsonString());
     }
 
-    /// <summary>JSON-valued editors store JSON text; keeping it as JSON in the envelope (rather than a
-    /// string of JSON) keeps the stored value readable and is what <see cref="OptionalityValueConverter"/> expects.</summary>
-    private static object? AsJson(object? stored, IDataValueEditor editor)
+    /// <summary>Whether a value saved without Optionality counts as set: anything but null or empty text.</summary>
+    private static bool IsSet(object? value) => value switch
     {
-        if (stored is string text && editor.ValueType.InvariantEquals(ValueTypes.Json) && text.DetectIsJson())
+        null => false,
+        string text => !string.IsNullOrWhiteSpace(text),
+        JsonValue json when json.GetValueKind() == JsonValueKind.String => !string.IsNullOrWhiteSpace(json.GetValue<string>()),
+        JsonValue json => json.GetValueKind() != JsonValueKind.Null,
+        _ => true,
+    };
+
+    /// <summary>JSON text for an object or array as JSON; anything else as it is. JSON-valued editors
+    /// store JSON text; keeping it as JSON in the envelope (rather than a string of JSON) keeps the
+    /// stored value readable and is what <see cref="OptionalityValueConverter"/> expects.</summary>
+    private static object? AsJson(object? stored)
+    {
+        if (stored is string text && text.DetectIsJson())
         {
             try
             {
