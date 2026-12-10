@@ -1,0 +1,19 @@
+{
+  "$schema": "https://marketplace.umbraco.com/umbraco-marketplace-schema.json",
+  "Title": "Optionality",
+  "Description": "Makes any property explicitly optional by wrapping another Data Type. Editors turn \"Has value\" on or off, so your templates and the Content Delivery API can tell \"not set\" apart from a value that's empty, zero or false: nullable toggles, empty-but-intentional text, and overrides that fall back to another value.",
+  "Category": "Editor Tools",
+  "Tags": ["property editor", "optional", "nullable", "override", "data type"],
+  "DocumentationUrl": "https://github.com/glombek/optionality#readme",
+  "IssueTrackerUrl": "https://github.com/glombek/optionality/issues",
+  "Screenshots": [
+    {
+      "ImageUrl": "https://raw.githubusercontent.com/glombek/optionality/main/docs/images/backoffice.png",
+      "Caption": "Optionality properties in the backoffice: a \"Has value\" toggle in front of each wrapped editor."
+    }
+  ],
+  "AuthorDetails": {
+    "Name": "Joe Glombek",
+    "Url": "https://github.com/glombek"
+  }
+}
