@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
@@ -5,7 +6,9 @@ using Umbraco.Cms.Core;
 using Umbraco.Cms.Core.IO;
 using Umbraco.Cms.Core.Models;
 using Umbraco.Cms.Core.Models.Editors;
+using Umbraco.Cms.Core.Models.Validation;
 using Umbraco.Cms.Core.PropertyEditors;
+using Umbraco.Cms.Core.PropertyEditors.Validation;
 using Umbraco.Cms.Core.Serialization;
 using Umbraco.Cms.Core.Services;
 using Umbraco.Cms.Core.Strings;
@@ -37,6 +40,18 @@ public class OptionalityDataValueEditorTests
         public object? LastCurrentValue { get; private set; }
 
         public object? LastEditorValue { get; private set; }
+
+        /// <summary>Like an editor-specific validator (e.g. Numeric's min/max): rejects "bad".</summary>
+        public sealed class RejectsBad : IValueValidator
+        {
+            public IEnumerable<ValidationResult> Validate(object? value, string? valueType, object? dataTypeConfiguration, PropertyValidationContext validationContext) =>
+                Equals(value, "bad") ? [new ValidationResult("Not allowed", ["value"])] : [];
+        }
+
+        /// <summary>Like a Rich Text or True/False editor's own Mandatory rules, when set.</summary>
+        public IValueRequiredValidator? OwnRequiredValidator { get; set; }
+
+        public override IValueRequiredValidator RequiredValidator => OwnRequiredValidator ?? base.RequiredValidator;
 
         public ContentPropertyData? LastEditorData { get; private set; }
 
@@ -85,6 +100,7 @@ public class OptionalityDataValueEditorTests
     private OptionalityDataValueEditor CreateEditor(string innerValueType = ValueTypes.String)
     {
         _inner = new PickerLikeEditor(_shortStringHelper, innerValueType);
+        _inner.Validators.Add(new PickerLikeEditor.RejectsBad());
 
         IDataEditor innerDataEditor = Substitute.For<IDataEditor>();
         innerDataEditor.GetValueEditor(Arg.Any<object?>()).Returns(_inner);
@@ -236,6 +252,180 @@ public class OptionalityDataValueEditorTests
     public void FromEditor_NoValue_StoresNothing()
     {
         Assert.Null(CreateEditor().FromEditor(new ContentPropertyData(null, Configuration), null));
+    }
+
+    private static string Set(string value) => new JsonObject { ["hasValue"] = true, ["value"] = value }.ToJsonString();
+
+    private static string Unset(string value) => new JsonObject { ["hasValue"] = false, ["value"] = value }.ToJsonString();
+
+    private IEnumerable<ValidationResult> Validate(string value, bool required = false, string? format = null)
+    {
+        OptionalityDataValueEditor editor = CreateEditor();
+        editor.ConfigurationObject = Configuration;
+        return editor.Validate(JsonNode.Parse(value), required, format, PropertyValidationContext.Empty());
+    }
+
+    [Fact]
+    public void Validate_RunsTheWrappedEditorsValidators_OnlyWhenSet()
+    {
+        Assert.Single(Validate(Set("bad")));
+        Assert.Empty(Validate(Set("good")));
+        Assert.Empty(Validate(Unset("bad")));
+    }
+
+    [Fact]
+    public void Validate_Mandatory_AppliesToTheInnerValue_OnlyWhenSet()
+    {
+        Assert.Single(Validate(Set(""), required: true));
+        Assert.Empty(Validate(Set("something"), required: true));
+        // Not set is always valid: choosing "no value" is the point of Optionality.
+        Assert.Empty(Validate(Unset(""), required: true));
+    }
+
+    [Fact]
+    public void Validate_Regex_AppliesToTheInnerValue_OnlyWhenSet()
+    {
+        Assert.Single(Validate(Set("abc"), format: "^[0-9]+$"));
+        Assert.Empty(Validate(Set("123"), format: "^[0-9]+$"));
+        Assert.Empty(Validate(Unset("abc"), format: "^[0-9]+$"));
+    }
+
+
+    /// <summary>Rejects <c>false</c>, like True/False's Mandatory (which a generic check would pass).</summary>
+    private sealed class RejectsFalse : IValueRequiredValidator
+    {
+        public IEnumerable<ValidationResult> ValidateRequired(object? value, string? valueType) =>
+            value is false ? [new ValidationResult("Must be ticked", ["value"])] : [];
+    }
+
+    private IEnumerable<ValidationResult> ValidateNode(JsonNode? inner, bool required = false, string? format = null, string innerValueType = ValueTypes.String, object? configuration = null)
+    {
+        OptionalityDataValueEditor editor = CreateEditor(innerValueType);
+        editor.ConfigurationObject = configuration ?? Configuration;
+        return editor.Validate(new JsonObject { ["hasValue"] = true, ["value"] = inner }, required, format, PropertyValidationContext.Empty()).ToArray();
+    }
+
+    [Fact]
+    public void Validate_Regex_SetButEmpty_IsNotChecked()
+    {
+        // Like Umbraco, which only applies a regex to a value that isn't empty.
+        Assert.Empty(Validate(Set(""), format: "^[0-9]+$"));
+        Assert.Empty(Validate(Set("   "), format: "^[0-9]+$"));
+        Assert.Empty(ValidateNode(null, format: "^[0-9]+$"));
+    }
+
+    [Fact]
+    public void Validate_Mandatory_SetToNothing_IsInvalid()
+    {
+        Assert.Single(ValidateNode(null, required: true));
+    }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("{}")]
+    public void Validate_Mandatory_EmptyJson_IsInvalid_ForJsonValuedEditors(string json)
+    {
+        Assert.Single(ValidateNode(JsonNode.Parse(json), required: true, innerValueType: ValueTypes.Json));
+        Assert.Empty(ValidateNode(JsonNode.Parse("[1]"), required: true, innerValueType: ValueTypes.Json));
+    }
+
+    [Fact]
+    public void Validate_Mandatory_UsesTheWrappedEditorsOwnRules()
+    {
+        OptionalityDataValueEditor editor = CreateEditor();
+        editor.ConfigurationObject = Configuration;
+        _inner.OwnRequiredValidator = new RejectsFalse();
+
+        ValidationResult result = Assert.Single(editor.Validate(new JsonObject { ["hasValue"] = true, ["value"] = false }, true, null, PropertyValidationContext.Empty()));
+        Assert.Equal("Must be ticked", result.ErrorMessage);
+        Assert.Empty(editor.Validate(new JsonObject { ["hasValue"] = true, ["value"] = true }, true, null, PropertyValidationContext.Empty()));
+        Assert.Empty(editor.Validate(new JsonObject { ["hasValue"] = false, ["value"] = false }, true, null, PropertyValidationContext.Empty()));
+    }
+
+    [Fact]
+    public void Validate_WithoutAWrappedDataType_UsesUmbracosOwnRules()
+    {
+        var unconfigured = new OptionalityConfiguration();
+
+        Assert.Single(ValidateNode("", required: true, configuration: unconfigured));
+        Assert.Empty(ValidateNode("something", required: true, configuration: unconfigured));
+        Assert.Single(ValidateNode("abc", format: "^[0-9]+$", configuration: unconfigured));
+        Assert.Empty(ValidateNode("", format: "^[0-9]+$", configuration: unconfigured));
+    }
+
+    /// <summary>A wrapped editor's validation of part of its value, like a Block List's for one block.</summary>
+    private sealed class RejectsFirstBlock : IValueValidator
+    {
+        public IEnumerable<ValidationResult> Validate(object? value, string? valueType, object? dataTypeConfiguration, PropertyValidationContext validationContext)
+        {
+            if (!Equals(value, "blocks"))
+            {
+                yield break;
+            }
+
+            var block = new NestedJsonPathValidationResults("contentData[0].values[0].value");
+            block.ValidationResults.Add(new ValidationResult("Block value required", ["value"]));
+            var all = new NestedValidationResults();
+            all.ValidationResults.Add(block);
+            yield return all;
+        }
+    }
+
+    [Fact]
+    public void Validate_PathsInTheWrappedValue_AreUnderValue()
+    {
+        OptionalityDataValueEditor editor = CreateEditor();
+        editor.ConfigurationObject = Configuration;
+        _inner.Validators.Add(new RejectsFirstBlock());
+
+        ValidationResult result = Assert.Single(editor.Validate(Set("blocks"), false, null, PropertyValidationContext.Empty()));
+
+        Assert.Equal([(".value.contentData[0].values[0].value", "Block value required")], JsonPaths(result));
+    }
+
+    [Fact]
+    public void UnderValue_LeavesResultsWithoutPathsAsTheyAre()
+    {
+        var plain = new ValidationResult("Plain");
+
+        Assert.Same(plain, Assert.Single(OptionalityDataValueEditor.UnderValue([plain])));
+    }
+
+    /// <summary>The JSON paths Umbraco reports for a property's validation result (as its
+    /// ContentValidationService does: the nested results' paths, joined with dots).</summary>
+    private static List<(string Path, string Message)> JsonPaths(ValidationResult result)
+    {
+        var found = new List<(string, string)>();
+        void Walk(ValidationResult current, string path)
+        {
+            if (current is not INestedValidationResults nested)
+            {
+                return;
+            }
+
+            if (current is IJsonPathValidationResult withPath)
+            {
+                path = $"{path}.{withPath.JsonPath}";
+            }
+
+            foreach (ValidationResult child in nested.ValidationResults)
+            {
+                if (!string.IsNullOrWhiteSpace(child.ErrorMessage))
+                {
+                    found.Add((path, child.ErrorMessage));
+                }
+
+                Walk(child, path);
+            }
+        }
+
+        Assert.IsAssignableFrom<INestedValidationResults>(result);
+        foreach (ValidationResult child in ((INestedValidationResults)result).ValidationResults)
+        {
+            Walk(child, string.Empty);
+        }
+
+        return found;
     }
 
     [Theory]

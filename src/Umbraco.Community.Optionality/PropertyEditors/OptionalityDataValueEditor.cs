@@ -1,9 +1,14 @@
+using System.ComponentModel.DataAnnotations;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Umbraco.Cms.Core.IO;
 using Umbraco.Cms.Core.Models;
 using Umbraco.Cms.Core.Models.Editors;
+using Umbraco.Cms.Core.Models.Validation;
 using Umbraco.Cms.Core.PropertyEditors;
+using Umbraco.Cms.Core.PropertyEditors.Validation;
+using Umbraco.Cms.Core.PropertyEditors.Validators;
 using Umbraco.Cms.Core.Serialization;
 using Umbraco.Cms.Core.Services;
 using Umbraco.Cms.Core.Strings;
@@ -47,6 +52,7 @@ public class OptionalityDataValueEditor : DataValueEditor, IDataValueReference, 
     {
         _dataTypeService = dataTypeService;
         _shortStringHelper = shortStringHelper;
+        Validators.Add(new WrappedEditorValidator(this));
     }
 
     /// <summary>The stored envelope, and the editor's (which never sends <see cref="DataType"/>).
@@ -104,6 +110,99 @@ public class OptionalityDataValueEditor : DataValueEditor, IDataValueReference, 
             ["hasValue"] = hasValue,
             ["value"] = inner.Editor.ToEditor(innerProperty, culture, segment),
         };
+    }
+
+    // Validation: DataValueEditor.Validate isn't virtual, so Optionality plugs in through its
+    // validators. All of them check the inner value, and only when "Has value" is on: an unset value
+    // is always valid (that's what Optionality is for), and a kept draft value isn't checked.
+
+    /// <summary>The property's Mandatory setting, applied to the inner value.</summary>
+    public override IValueRequiredValidator RequiredValidator => new InnerRequiredValidator(this);
+
+    /// <summary>The property's regex setting, applied to the inner value.</summary>
+    public override IValueFormatValidator FormatValidator => new InnerFormatValidator(this);
+
+    /// <summary>The editor value when "Has value" is on, as the wrapped editor receives it; otherwise nothing to validate.</summary>
+    private static bool TryGetSetValue(object? value, out object? innerValue)
+    {
+        Envelope<object>? envelope = Read<object>(value);
+        innerValue = envelope?.Value;
+        return envelope?.HasValue == true;
+    }
+
+    private static (string? Text, string ValueType) AsText(object? innerValue) => innerValue switch
+    {
+        null => (null, ValueTypes.String),
+        string or IConvertible => (Convert.ToString(innerValue, CultureInfo.InvariantCulture), ValueTypes.String),
+        _ => (Json.Serialize(innerValue), ValueTypes.Json),
+    };
+
+    /// <summary>The wrapped Data Type's value editor, when it's one that can have its own Mandatory and
+    /// regex validation (e.g. a Rich Text editor's Mandatory ignores empty markup).</summary>
+    private DataValueEditor? InnerDataValueEditor(object? configuration) => InnerFor(configuration)?.Editor as DataValueEditor;
+
+    /// <summary>
+    /// Moves validation results with JSON paths (e.g. a wrapped Block List's, pointing at a block)
+    /// under <c>value</c>, as the wrapped editor's value is the envelope's <c>value</c> in the editor.
+    /// </summary>
+    internal static IEnumerable<ValidationResult> UnderValue(IEnumerable<ValidationResult> results) =>
+        results.Select(result =>
+        {
+            if (result is not INestedValidationResults)
+            {
+                return result;
+            }
+
+            var atValue = new NestedJsonPathValidationResults("value");
+            atValue.ValidationResults.Add(result);
+            var wrapped = new NestedValidationResults();
+            wrapped.ValidationResults.Add(atValue);
+            return (ValidationResult)wrapped;
+        });
+
+    private sealed class InnerRequiredValidator(OptionalityDataValueEditor owner) : IValueRequiredValidator
+    {
+        public IEnumerable<ValidationResult> ValidateRequired(object? value, string? valueType)
+        {
+            if (!TryGetSetValue(value, out object? innerValue))
+            {
+                return [];
+            }
+
+            if (owner.InnerDataValueEditor(null) is { } inner)
+            {
+                return UnderValue(inner.RequiredValidator.ValidateRequired(innerValue, inner.ValueType));
+            }
+
+            // No wrapped editor to ask, so use Umbraco's own rules for the value's shape.
+            (string? text, string innerValueType) = AsText(innerValue);
+            return new RequiredValidator().ValidateRequired(text, innerValueType);
+        }
+    }
+
+    private sealed class InnerFormatValidator(OptionalityDataValueEditor owner) : IValueFormatValidator
+    {
+        public IEnumerable<ValidationResult> ValidateFormat(object? value, string? valueType, string format)
+        {
+            // Like Umbraco, an empty value isn't checked against the regex: that's Mandatory's job.
+            if (!TryGetSetValue(value, out object? innerValue) || string.IsNullOrWhiteSpace(AsText(innerValue).Text))
+            {
+                return [];
+            }
+
+            return owner.InnerDataValueEditor(null) is { } inner
+                ? UnderValue(inner.FormatValidator.ValidateFormat(innerValue, inner.ValueType, format))
+                : new RegexValidator().ValidateFormat(AsText(innerValue).Text, ValueTypes.String, format);
+        }
+    }
+
+    /// <summary>The wrapped Data Type's own validation, e.g. a Numeric's min/max or an Email's format.</summary>
+    private sealed class WrappedEditorValidator(OptionalityDataValueEditor owner) : IValueValidator
+    {
+        public IEnumerable<ValidationResult> Validate(object? value, string? valueType, object? dataTypeConfiguration, PropertyValidationContext validationContext) =>
+            TryGetSetValue(value, out object? innerValue) && owner.InnerFor(dataTypeConfiguration) is { } inner
+                ? UnderValue(inner.Editor.Validate(innerValue, false, null, validationContext))
+                : [];
     }
 
     private static Dictionary<string, object?> EmptyEditorValue() => new()
