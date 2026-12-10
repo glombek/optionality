@@ -27,6 +27,7 @@ public class DemoSiteSeeder(
     IContentTypeService contentTypeService,
     IContentService contentService,
     ITemplateService templateService,
+    ILanguageService languageService,
     PropertyEditorCollection propertyEditors,
     IConfigurationEditorJsonSerializer configurationSerializer,
     IShortStringHelper shortStringHelper,
@@ -35,6 +36,8 @@ public class DemoSiteSeeder(
     : INotificationAsyncHandler<UmbracoApplicationStartedNotification>
 {
     public const string DocumentTypeAlias = "optionalityDemo";
+    public const string VariantDocumentTypeAlias = "optionalityVariantDemo";
+    private const string SecondCulture = "da-DK";
     private const string BlockElementTypeAlias = "optionalityDemoBlock";
     private const string BlockListDataTypeName = "Optionality Demo Block List";
 
@@ -68,6 +71,13 @@ public class DemoSiteSeeder(
             {
                 await CreateSamplePageAsync(documentType);
             }
+
+            IContentType variantType = contentTypeService.Get(VariantDocumentTypeAlias) ?? await CreateVariantSchemaAsync(documentType);
+            IContent? home = contentService.GetRootContent().FirstOrDefault(c => c.ContentType.Alias == DocumentTypeAlias);
+            if (home is not null && contentService.Count(VariantDocumentTypeAlias) == 0)
+            {
+                await CreateVariantPageAsync(home, variantType);
+            }
         }
         catch (Exception ex)
         {
@@ -86,7 +96,7 @@ public class DemoSiteSeeder(
             existing = [.. existing, blockList];
         }
 
-        ITemplate template = await templateService.GetAsync(DocumentTypeAlias) ?? await CreateTemplateAsync();
+        ITemplate template = await templateService.GetAsync(DocumentTypeAlias) ?? await CreateTemplateAsync("Optionality Demo", DocumentTypeAlias);
 
         var documentType = new ContentType(shortStringHelper, UmbracoConstants.System.Root)
         {
@@ -167,12 +177,12 @@ public class DemoSiteSeeder(
         return blockList;
     }
 
-    private async Task<ITemplate> CreateTemplateAsync()
+    private async Task<ITemplate> CreateTemplateAsync(string name, string alias)
     {
         // The view is committed; creating the template from its own text keeps the file as it is.
-        string viewPath = Path.Combine(environment.ContentRootPath, "Views", $"{DocumentTypeAlias}.cshtml");
+        string viewPath = Path.Combine(environment.ContentRootPath, "Views", $"{alias}.cshtml");
         string content = System.IO.File.Exists(viewPath) ? await System.IO.File.ReadAllTextAsync(viewPath) : string.Empty;
-        var result = await templateService.CreateAsync("Optionality Demo", DocumentTypeAlias, content, User);
+        var result = await templateService.CreateAsync(name, alias, content, User);
         Check(result, "template");
         return result.Result!;
     }
@@ -230,6 +240,85 @@ public class DemoSiteSeeder(
         contentService.Save(page);
         contentService.Publish(page, ["*"]);
         logger.LogInformation("Created the Optionality demo page");
+    }
+
+    /// <summary>
+    /// A culture-variant Document Type, allowed under the demo page, with Optionality properties that
+    /// vary by culture and one that doesn't.
+    /// </summary>
+    private async Task<IContentType> CreateVariantSchemaAsync(IContentType parentType)
+    {
+        IDataType[] dataTypes = (await dataTypeService.GetAllAsync()).ToArray();
+        IDataType Optional(string innerName) => dataTypes.First(d => d.Name == $"Optional {innerName}");
+
+        ITemplate template = await templateService.GetAsync(VariantDocumentTypeAlias)
+            ?? await CreateTemplateAsync("Optionality Variant Demo", VariantDocumentTypeAlias);
+        var variantType = new ContentType(shortStringHelper, UmbracoConstants.System.Root)
+        {
+            Alias = VariantDocumentTypeAlias,
+            Name = "Optionality Variant Demo",
+            Icon = "icon-globe",
+            Variations = ContentVariation.Culture,
+            Description = "Culture-variant Optionality properties.",
+        };
+        foreach ((string alias, string name, string inner, ContentVariation variations) in new[]
+        {
+            ("variantTextstring", "Textstring (varies by culture)", "Textstring", ContentVariation.Culture),
+            ("variantToggle", "Toggle (varies by culture)", "True/false", ContentVariation.Culture),
+            ("invariantTextstring", "Textstring (shared)", "Textstring", ContentVariation.Nothing),
+        })
+        {
+            variantType.AddPropertyType(
+                new PropertyType(shortStringHelper, Optional(inner), alias) { Name = name, Variations = variations },
+                "content",
+                "Content");
+        }
+
+        variantType.AllowedTemplates = [template];
+        variantType.SetDefaultTemplate(template);
+        Check(await contentTypeService.CreateAsync(variantType, User), "variant Document Type");
+
+        // Let the variant page live under the demo page.
+        IContentType parent = contentTypeService.Get(parentType.Key)!;
+        parent.AllowedContentTypes = [.. parent.AllowedContentTypes ?? [], new ContentTypeSort(variantType.Key, 0, variantType.Alias)];
+        Check(await contentTypeService.UpdateAsync(parent, User), "Document Type");
+        logger.LogInformation("Created the Optionality variant demo Document Type");
+        return variantType;
+    }
+
+    /// <summary>
+    /// A second language and a culture-variant page under the demo page, with different Optionality
+    /// values per culture: the "Has value" toggle and the value are both stored per culture.
+    /// </summary>
+    private async Task CreateVariantPageAsync(IContent home, IContentType variantType)
+    {
+        string defaultCulture = await languageService.GetDefaultIsoCodeAsync();
+        if (await languageService.GetAsync(SecondCulture) is null)
+        {
+            var result = await languageService.CreateAsync(new Language(SecondCulture, "Danish"), User);
+            if (!result.Success)
+            {
+                throw new InvalidOperationException($"Couldn't create the demo language: {result.Status}");
+            }
+        }
+
+        IDataType[] dataTypes = (await dataTypeService.GetAllAsync()).ToArray();
+        Guid? Wrapped(string innerName) =>
+            (dataTypes.First(d => d.Name == $"Optional {innerName}").ConfigurationObject as OptionalityConfiguration)?.InnerDataTypeKey;
+        Guid? textstring = Wrapped("Textstring");
+        Guid? toggle = Wrapped("True/false");
+
+        IContent page = contentService.Create("Variant demo", home.Id, variantType);
+        page.SetCultureName("Variant demo", defaultCulture);
+        page.SetCultureName("Variant-demo", SecondCulture);
+        page.SetValue("variantTextstring", Envelope(true, "Set in the default language", textstring), defaultCulture);
+        page.SetValue("variantTextstring", Envelope(false, "Kept, but not set in Danish", textstring), SecondCulture);
+        page.SetValue("variantToggle", Envelope(false, null, toggle), defaultCulture);
+        page.SetValue("variantToggle", Envelope(true, 1, toggle), SecondCulture);
+        page.SetValue("invariantTextstring", Envelope(true, "The same in every language", textstring));
+        contentService.Save(page);
+        contentService.Publish(page, ["*"]);
+        logger.LogInformation("Created the Optionality variant demo page");
     }
 
     private static string Envelope(bool hasValue, object? value, Guid? innerDataTypeKey)
