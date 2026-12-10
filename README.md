@@ -60,3 +60,11 @@ Optionality properties can vary by culture. "Has value" and the value are both s
 ## Switching an existing property to Optionality
 
 You can change an existing property's Data Type to an Optionality Data Type wrapping the one it used before. Values saved before the switch aren't in Optionality's `{ "hasValue": …, "value": … }` format. They're read as **set**, with the value as it was, unless they're empty (null or blank text), in which case they're read as not set. This applies on the front end and in the backoffice. Umbraco doesn't change stored values when a property's Data Type changes (a Numeric's number stays a number, for example), and each value is stored in Optionality's format the next time the page is saved in the backoffice, so there's nothing to migrate. Saving from code with `IContentService` keeps the value as it is, which is still read the same way.
+
+## Changing the wrapped Data Type
+
+You can change which Data Type an Optionality Data Type wraps, or change the wrapped Data Type itself, at any time. It takes effect straight away, without a restart, including the `Optional<T>` type Razor sees. With Models Builder's `InMemoryAuto` mode the generated models update too; with `SourceCodeAuto` or `SourceCodeManual`, regenerate the models (and rebuild) to pick up a new `Optional<T>` type.
+
+Existing values are kept as they were saved:
+- If a saved value can't be read by the new wrapped Data Type (e.g. text saved under a Textstring, now wrapped as a Numeric), the property still reports that it has a value, but with the new type's default value. The failure is logged as a warning.
+- If the wrapped Data Type is deleted, the property reads as `Optional<object>` with no value. In the backoffice, the property says the wrapped Data Type no longer exists, and the saved value is kept until another Data Type is picked.
