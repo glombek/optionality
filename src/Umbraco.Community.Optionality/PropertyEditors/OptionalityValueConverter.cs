@@ -4,15 +4,18 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Umbraco.Cms.Core.Models.PublishedContent;
 using Umbraco.Cms.Core.PropertyEditors;
+using Microsoft.Extensions.Logging;
+using Umbraco.Cms.Core.PropertyEditors.DeliveryApi;
 using Umbraco.Cms.Core.Services;
 
 namespace Umbraco.Community.Optionality.PropertyEditors;
 
-public class OptionalityValueConverter : PropertyValueConverterBase
+public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryApiPropertyValueConverter
 {
     private readonly IDataTypeService _dataTypeService;
     private readonly IPublishedContentTypeFactory _contentTypeFactory;
     private readonly PropertyValueConverterCollection _converters;
+    private readonly ILogger<OptionalityValueConverter> _logger;
 
     // Keyed by the outer property's own data type id. Resolved once per data type and reused;
     // if a Data Type's wrapped inner editor is changed, the site needs restarting for this to pick it up
@@ -22,11 +25,13 @@ public class OptionalityValueConverter : PropertyValueConverterBase
     public OptionalityValueConverter(
         IDataTypeService dataTypeService,
         IPublishedContentTypeFactory contentTypeFactory,
-        PropertyValueConverterCollection converters)
+        PropertyValueConverterCollection converters,
+        ILogger<OptionalityValueConverter> logger)
     {
         _dataTypeService = dataTypeService;
         _contentTypeFactory = contentTypeFactory;
         _converters = converters;
+        _logger = logger;
     }
 
     public override bool IsConverter(IPublishedPropertyType propertyType) =>
@@ -92,10 +97,66 @@ public class OptionalityValueConverter : PropertyValueConverterBase
             var result = innerConverter.ConvertIntermediateToObject(owner, inner, referenceCacheLevel, innerInter, preview);
             return Activator.CreateInstance(optionalType, true, result ?? GetDefault(innerType));
         }
-        catch
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // The wrapped Data Type may have changed since this value was saved (see README "Changing the wrapped Data Type").
+            // Usually a value saved under a different wrapped Data Type (see README "Changing the wrapped
+            // Data Type"). It's still set, so report it as set, with the wrapped type's default value.
+            _logger.LogWarning(
+                ex,
+                "Couldn't convert the Optionality value of {Alias} on {Owner} with its wrapped Data Type; using the default value",
+                propertyType.Alias,
+                owner.Key);
             return Activator.CreateInstance(optionalType, true, GetDefault(innerType));
+        }
+    }
+
+    // Content Delivery API: always { "hasValue": bool, "value": … }, so a headless client can tell
+    // "not set" from an empty value, which a plain null couldn't. An unset value's kept draft isn't
+    // exposed. The value is the wrapped Data Type's own Delivery API output, via the inner property
+    // type, so Umbraco's choice of converter, and expansion of pickers and blocks, apply as usual.
+
+    public PropertyCacheLevel GetDeliveryApiPropertyCacheLevel(IPublishedPropertyType propertyType) =>
+        ResolveInner(propertyType).Inner?.DeliveryApiCacheLevel ?? PropertyCacheLevel.Element;
+
+    public PropertyCacheLevel GetDeliveryApiPropertyCacheLevelForExpansion(IPublishedPropertyType propertyType) =>
+        ResolveInner(propertyType).Inner?.DeliveryApiCacheLevelForExpansion ?? PropertyCacheLevel.Element;
+
+    public Type GetDeliveryApiPropertyValueType(IPublishedPropertyType propertyType) => typeof(OptionalityDeliveryApiValue);
+
+    public object? ConvertIntermediateToDeliveryApiObject(
+        IPublishedElement owner,
+        IPublishedPropertyType propertyType,
+        PropertyCacheLevel referenceCacheLevel,
+        object? inter,
+        bool preview,
+        bool expanding)
+    {
+        var envelope = inter as OptionalityEnvelope;
+        if (envelope is null || !envelope.HasValue)
+        {
+            return new OptionalityDeliveryApiValue(false, null);
+        }
+
+        var (inner, _) = ResolveInner(propertyType);
+        if (inner is null)
+        {
+            return new OptionalityDeliveryApiValue(true, null);
+        }
+
+        try
+        {
+            var innerInter = inner.ConvertSourceToInter(owner, ToRawSourceValue(envelope.Value), preview);
+            return new OptionalityDeliveryApiValue(true, inner.ConvertInterToDeliveryApiObject(owner, referenceCacheLevel, innerInter, preview, expanding));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // As for Razor: still set, but with no value the wrapped Data Type could read.
+            _logger.LogWarning(
+                ex,
+                "Couldn't convert the Optionality value of {Alias} on {Owner} with its wrapped Data Type for the Delivery API; using null",
+                propertyType.Alias,
+                owner.Key);
+            return new OptionalityDeliveryApiValue(true, null);
         }
     }
 
@@ -149,3 +210,8 @@ public class OptionalityValueConverter : PropertyValueConverterBase
         public JsonElement Value { get; set; }
     }
 }
+
+/// <summary>An Optionality property's value in the Content Delivery API.</summary>
+/// <param name="HasValue">Whether a value has been set (as opposed to left unset).</param>
+/// <param name="Value">The wrapped Data Type's Delivery API value, or null when not set.</param>
+public record OptionalityDeliveryApiValue(bool HasValue, object? Value);
