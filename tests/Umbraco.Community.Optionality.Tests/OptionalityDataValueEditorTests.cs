@@ -9,6 +9,7 @@ using Umbraco.Cms.Core.PropertyEditors;
 using Umbraco.Cms.Core.Serialization;
 using Umbraco.Cms.Core.Services;
 using Umbraco.Cms.Core.Strings;
+using Umbraco.Cms.Infrastructure.Serialization;
 using Umbraco.Community.Optionality.PropertyEditors;
 using Xunit;
 
@@ -23,6 +24,9 @@ public class OptionalityDataValueEditorTests
 
     private readonly IShortStringHelper _shortStringHelper = Substitute.For<IShortStringHelper>();
     private readonly IDataTypeService _dataTypeService = Substitute.For<IDataTypeService>();
+
+    /// <summary>Umbraco's own serializer, which converts values the way the Management API does.</summary>
+    private static readonly IJsonSerializer JsonSerializer = new SystemTextJsonSerializer(new DefaultJsonSerializerEncoderFactory());
 
     /// <summary>A wrapped editor that, like Umbraco's pickers, stores something other than what the
     /// editor sends (a UDI for a key) and reports what it picks as a reference.</summary>
@@ -98,7 +102,7 @@ public class OptionalityDataValueEditorTests
 
         return new OptionalityDataValueEditor(
             _shortStringHelper,
-            Substitute.For<IJsonSerializer>(),
+            JsonSerializer,
             Substitute.For<IIOHelper>(),
             new DataEditorAttribute(Constants_.Alias) { ValueType = ValueTypes.Json },
             _dataTypeService);
@@ -288,22 +292,13 @@ public class OptionalityDataValueEditorTests
         Assert.Equal($"umb://document/{PickedKey:N}", envelope["value"]!.GetValue<string>());
     }
 
-    [Fact]
-    public void FromEditor_WholeNumbersReachTheWrappedEditorAsWholeNumbers()
-    {
-        var editor = CreateEditor();
-        var capture = new ContentPropertyData(new JsonObject { ["hasValue"] = true, ["value"] = 42 }, Configuration);
-
-        editor.FromEditor(capture, null);
-
-        Assert.IsType<long>(_inner.LastEditorValue);
-    }
-
     [Theory]
-    [InlineData("1.5", typeof(decimal))]
+    [InlineData("42", typeof(int))]
+    [InlineData("5000000000", typeof(long))]
+    [InlineData("1.5", typeof(double))]
     [InlineData("1e30", typeof(double))]
     [InlineData("-1e300", typeof(double))]
-    public void FromEditor_NumbersOutsideTheWholeNumberRange_ReachTheWrappedEditorWithoutOverflowing(string json, Type expected)
+    public void FromEditor_NumbersReachTheWrappedEditorAsTheManagementApiWouldSendThem(string json, Type expected)
     {
         var editor = CreateEditor();
         var value = new ContentPropertyData(new JsonObject { ["hasValue"] = true, ["value"] = JsonNode.Parse(json) }, Configuration);
@@ -311,6 +306,17 @@ public class OptionalityDataValueEditorTests
         editor.FromEditor(value, null);
 
         Assert.IsType(expected, _inner.LastEditorValue);
+    }
+
+    [Fact]
+    public void FromEditor_ArraysReachTheWrappedEditorAsTheManagementApiWouldSendThem()
+    {
+        var editor = CreateEditor();
+        var value = new ContentPropertyData(new JsonObject { ["hasValue"] = true, ["value"] = new JsonArray("a", "b") }, Configuration);
+
+        editor.FromEditor(value, null);
+
+        Assert.Equal(["a", "b"], Assert.IsType<List<string>>(_inner.LastEditorValue));
     }
 
     [Fact]
@@ -440,7 +446,7 @@ public class OptionalityDataValueEditorTests
         // factory that builds it the way Umbraco's does (from services plus the given arguments).
         IServiceProvider services = new ServiceCollection()
             .AddSingleton(_shortStringHelper)
-            .AddSingleton(Substitute.For<IJsonSerializer>())
+            .AddSingleton(JsonSerializer)
             .AddSingleton(Substitute.For<IIOHelper>())
             .BuildServiceProvider();
         var contentPickerEditor = new ContentPickerPropertyEditor(new ActivatorDataValueEditorFactory(services), Substitute.For<IIOHelper>());
