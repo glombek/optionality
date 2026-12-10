@@ -30,43 +30,6 @@ It supports Umbraco 18.
 
 The value is stored as `{ "hasValue": true, "value": … }`, where `value` is the wrapped Data Type's own value. When "Has value" is turned off, the value is kept, so turning it back on restores it, but it isn't output.
 
-## Limitations
-
-This package is pre-release. Known gaps are tracked in the [roadmap](https://github.com/glombek/optionality/issues/16), including complex editors such as blocks and rich text ([#3](https://github.com/glombek/optionality/issues/3)).
-
-## Content Delivery API
-
-Optionality properties come out of the Content Delivery API as an object, so a headless client can tell "not set" from an empty value:
-
-```json
-"subtitle": { "hasValue": true, "value": "" },
-"isFeatured": { "hasValue": false, "value": null },
-"relatedLinks": { "hasValue": true, "value": [ { "url": "https://umbraco.com", "title": "Umbraco", "linkType": "External", … } ] }
-```
-
-- `value` is exactly what the wrapped Data Type would return on its own, including expanded pickers and blocks (`expand`/`fields` work as usual).
-- An unset value's kept draft isn't exposed (`"value": null`).
-- A property that has never been saved has no value at all, so it comes out as plain `null`, as for any other property.
-
-## Run the demo
-
-The Demo site installs itself into SQLite and creates a sample page on first run:
-
-```sh
-cd src/Umbraco.Community.Optionality/Client
-npm ci && npm run build
-cd ../../Umbraco.Community.Optionality.Demo
-dotnet run
-```
-
-- The sample page is at http://localhost:56156/. It lists every Optionality property with its type, whether it's set, and its value.
-- The backoffice is at https://localhost:44323/umbraco. Log in as `admin@example.com` with password `1234567890`.
-- To start again, stop the site and delete `src/Umbraco.Community.Optionality.Demo/umbraco/Data/Umbraco.sqlite.db*`.
-
-A second page, **Variant demo**, adds a Danish language and culture-variant Optionality properties. Its page shows each property's value per culture.
-
-The schema and sample content come from `DemoSite/DemoSiteSeeder.cs`, which only creates what's missing, so backoffice changes survive restarts.
-
 ## Using the values in Razor
 
 An Optionality property is `null` when "Has value" is off. When it's on, it's the wrapped Data Type's value, with its type made nullable, so the type tells you whether "set to nothing" is possible:
@@ -115,7 +78,7 @@ To make every Optionality property an `Optional<T>`, value types included, for o
 "Optionality": { "AlwaysReturnOptional": true }
 ```
 
-It's read at startup, so restart the site, and regenerate your models, after changing it. It doesn't change the Content Delivery API's output.
+It's read at startup, so restart the site, and regenerate your models, after changing it. In the Content Delivery API, it wraps every value that's set in a `{ "hasValue": true, "value": … }` object.
 
 ### Empty values for other types
 
@@ -135,6 +98,23 @@ public class MyComposer : IComposer
 }
 ```
 
+## Content Delivery API
+
+The Content Delivery API follows the same rule as Razor (see the table in [Using the values in Razor](#using-the-values-in-razor)), with the wrapped Data Type's Delivery API values. A property that isn't set is `null`. When it's set, it's the wrapped Data Type's own value, with `null` replaced by an empty value (`""` for text, `[]` for lists, pickers that allow several items and Multi URL Pickers, `{ "markup": "", "blocks": [] }` for rich text, `false` or `0`). For types where `null` would be ambiguous, such as a single picker or link, the value is wrapped in an object instead, as Razor wraps it in an `Optional<T>`:
+
+```json
+"subtitle": "",
+"isFeatured": null,
+"relatedLinks": [ { "url": "https://umbraco.com", "title": "Umbraco", "linkType": "External", … } ],
+"heroOverride": { "hasValue": true, "value": null },
+"pageOverride": { "hasValue": true, "value": { "name": "About us", "contentType": "page", … } }
+```
+
+- `value` is exactly what the wrapped Data Type would return on its own, including expanded pickers and blocks (`expand`/`fields` work as usual).
+- An unset value's kept draft isn't exposed.
+- Each property's type in the Delivery API's OpenAPI document shows which shape it has.
+- With `Optionality:AlwaysReturnOptional` on, every value that's set is wrapped in the object.
+
 ## Variants
 
 Optionality properties can vary by culture. "Has value" and the value are both stored per culture, and a shared (invariant) property is the same in every culture. Properties that share one Optionality Data Type can vary differently from each other. Segments haven't been tried yet, nor have block editors with variant element types inside Optionality (see #20).
@@ -150,6 +130,29 @@ You can change which Data Type an Optionality Data Type wraps, or change the wra
 Existing values are kept as they were saved:
 - If a saved value can't be read by the new wrapped Data Type (e.g. text saved under a Textstring, now wrapped as a Numeric), the property is still set, but to nothing: the type's empty value (e.g. `""` or an empty list), or an `Optional<T>` whose `Value` is `null`. The failure is logged as a warning.
 - If the wrapped Data Type is deleted, the property is an `Optional<object>` and reads as not set (`null`). In the backoffice, the property says the wrapped Data Type no longer exists, and the saved value is kept until another Data Type is picked.
+
+## Limitations
+
+This package is pre-release. Known gaps are tracked in the [roadmap](https://github.com/glombek/optionality/issues/16), including complex editors such as blocks and rich text ([#3](https://github.com/glombek/optionality/issues/3)).
+
+## Run the demo
+
+The Demo site installs itself into SQLite and creates a sample page on first run:
+
+```sh
+cd src/Umbraco.Community.Optionality/Client
+npm ci && npm run build
+cd ../../Umbraco.Community.Optionality.Demo
+dotnet run
+```
+
+- The sample page is at http://localhost:56156/. It lists every Optionality property with its type, whether it's set, and its value.
+- The backoffice is at https://localhost:44323/umbraco. Log in as `admin@example.com` with password `1234567890`.
+- To start again, stop the site and delete `src/Umbraco.Community.Optionality.Demo/umbraco/Data/Umbraco.sqlite.db*`.
+
+A second page, **Variant demo**, adds a Danish language and culture-variant Optionality properties. Its page shows each property's value per culture.
+
+The schema and sample content come from `DemoSite/DemoSiteSeeder.cs`, which only creates what's missing, so backoffice changes survive restarts.
 
 ## Building
 

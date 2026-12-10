@@ -119,10 +119,14 @@ public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryAp
             : value;
     }
 
-    // Content Delivery API: always { "hasValue": bool, "value": … }, so a headless client can tell
-    // "not set" from an empty value, which a plain null couldn't. An unset value's kept draft isn't
-    // exposed. The value is the wrapped Data Type's own Delivery API output, via the inner property
+    // Content Delivery API: the same rule as for Razor, with the wrapped Data Type's Delivery API types.
+    // Not set is null. When set, it's the wrapped Data Type's own Delivery API value, with null
+    // replaced by the type's empty value ("" for text, [] for lists and pickers, empty rich text). For
+    // types with no empty value (e.g. a single picker or link), null would be ambiguous, so the value is
+    // wrapped as { "hasValue": true, "value": … }, as Razor wraps it in an Optional<T>; so is every
+    // value when Optionality:AlwaysReturnOptional is on. The value comes through the inner property
     // type, so Umbraco's choice of converter, and expansion of pickers and blocks, apply as usual.
+    // An unset value's kept draft is never exposed.
 
     public PropertyCacheLevel GetDeliveryApiPropertyCacheLevel(IPublishedPropertyType propertyType) =>
         ResolveInner(propertyType)?.DeliveryApiCacheLevel ?? PropertyCacheLevel.Element;
@@ -130,7 +134,16 @@ public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryAp
     public PropertyCacheLevel GetDeliveryApiPropertyCacheLevelForExpansion(IPublishedPropertyType propertyType) =>
         ResolveInner(propertyType)?.DeliveryApiCacheLevelForExpansion ?? PropertyCacheLevel.Element;
 
-    public Type GetDeliveryApiPropertyValueType(IPublishedPropertyType propertyType) => typeof(OptionalityDeliveryApiValue);
+    public Type GetDeliveryApiPropertyValueType(IPublishedPropertyType propertyType)
+    {
+        Type wrapped = ResolveInner(propertyType)?.DeliveryApiModelClrType ?? typeof(object);
+        if (UsesOptional(wrapped))
+        {
+            return typeof(OptionalityDeliveryApiValue);
+        }
+
+        return wrapped.IsValueType ? typeof(Nullable<>).MakeGenericType(wrapped) : wrapped;
+    }
 
     public object? ConvertIntermediateToDeliveryApiObject(
         IPublishedElement owner,
@@ -140,33 +153,33 @@ public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryAp
         bool preview,
         bool expanding)
     {
-        var envelope = inter as OptionalityEnvelope;
-        if (envelope is null || !envelope.HasValue)
-        {
-            return new OptionalityDeliveryApiValue(false, null);
-        }
-
         IPublishedPropertyType? inner = ResolveInner(propertyType);
-        if (inner is null)
+        if (inter is not OptionalityEnvelope { HasValue: true } envelope || inner is null)
         {
-            return new OptionalityDeliveryApiValue(true, null);
+            // Not set, or there's no wrapped Data Type to read the value with.
+            return null;
         }
 
+        object? value;
         try
         {
             var innerInter = inner.ConvertSourceToInter(owner, envelope.Value, preview);
-            return new OptionalityDeliveryApiValue(true, inner.ConvertInterToDeliveryApiObject(owner, referenceCacheLevel, innerInter, preview, expanding));
+            value = inner.ConvertInterToDeliveryApiObject(owner, referenceCacheLevel, innerInter, preview, expanding);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // As for Razor: still set, but with no value the wrapped Data Type could read.
+            // As for Razor: still set, but to nothing.
             _logger.LogWarning(
                 ex,
-                "Couldn't convert the Optionality value of {Alias} on {Owner} with its wrapped Data Type for the Delivery API; using null",
+                "Couldn't convert the Optionality value of {Alias} on {Owner} with its wrapped Data Type for the Delivery API; using no value",
                 propertyType.Alias,
                 owner.Key);
-            return new OptionalityDeliveryApiValue(true, null);
+            value = null;
         }
+
+        Type wrapped = inner.DeliveryApiModelClrType;
+        value ??= _emptyValues.GetEmptyValue(wrapped);
+        return UsesOptional(wrapped) ? new OptionalityDeliveryApiValue(true, value) : value;
     }
 
     /// <summary>The wrapped Data Type's published property type for this property, or null when there's no wrapped Data Type.</summary>
@@ -198,7 +211,10 @@ public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryAp
     private sealed record OptionalityEnvelope(bool HasValue, object? Value);
 }
 
-/// <summary>An Optionality property's value in the Content Delivery API.</summary>
-/// <param name="HasValue">Whether a value has been set (as opposed to left unset).</param>
-/// <param name="Value">The wrapped Data Type's Delivery API value, or null when not set.</param>
+/// <summary>
+/// An Optionality property's value in the Content Delivery API, when it's set and its wrapped type
+/// has no empty value (or <c>Optionality:AlwaysReturnOptional</c> is on). Not set is <c>null</c>.
+/// </summary>
+/// <param name="HasValue">Always true: a property that isn't set is <c>null</c>.</param>
+/// <param name="Value">The wrapped Data Type's Delivery API value, which may be <c>null</c> (set to nothing).</param>
 public record OptionalityDeliveryApiValue(bool HasValue, object? Value);

@@ -9,7 +9,8 @@ public class OptionalitySettings
     /// <summary>
     /// Whether every Optionality property returns <c>Optional&lt;T&gt;</c>, rather than only those
     /// where <c>null</c> can't tell "not set" apart from "set to nothing". Read at startup: after
-    /// changing it, restart the site and regenerate models. It doesn't change Content Delivery API output.
+    /// changing it, restart the site and regenerate models. In the Content Delivery API, it makes every
+    /// value that's set a <c>{ "hasValue": true, "value": … }</c> object.
     /// </summary>
     public bool AlwaysReturnOptional { get; set; }
 }

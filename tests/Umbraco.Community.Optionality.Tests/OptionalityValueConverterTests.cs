@@ -322,4 +322,90 @@ public class OptionalityValueConverterTests
         object? inter = converter.ConvertSourceToIntermediate(_owner, outer, """{"hasValue":true}""", false);
         Assert.Equal("empty", Assert.IsType<Link>(converter.ConvertIntermediateToObject(_owner, outer, PropertyCacheLevel.Element, inter, false)).Name);
     }
+
+    // Content Delivery API. The fake wrapped converter has no Delivery API conversion of its own, so
+    // Umbraco uses its Razor value and type, as it does for such converters.
+
+    private object? ConvertForDeliveryApi(string? source, bool innerExists = true, bool alwaysReturnOptional = false)
+    {
+        var (converter, outer) = Create(innerExists, alwaysReturnOptional);
+        object? inter = converter.ConvertSourceToIntermediate(_owner, outer, source, false);
+        return converter.ConvertIntermediateToDeliveryApiObject(_owner, outer, PropertyCacheLevel.Element, inter, false, false);
+    }
+
+    [Theory]
+    [InlineData(typeof(string), typeof(string))]
+    [InlineData(typeof(bool), typeof(bool?))]
+    [InlineData(typeof(IEnumerable<Link>), typeof(IEnumerable<Link>))]
+    [InlineData(typeof(Link), typeof(OptionalityDeliveryApiValue))]
+    [InlineData(typeof(object), typeof(OptionalityDeliveryApiValue))]
+    public void DeliveryApiValueType_FollowsTheReturnTypeRule(Type wrapped, Type expected)
+    {
+        var (converter, outer) = Create();
+        _innerConverter.ValueType = wrapped;
+
+        Assert.Equal(expected, converter.GetDeliveryApiPropertyValueType(outer));
+    }
+
+    [Fact]
+    public void DeliveryApiValueType_WithAlwaysReturnOptional_IsAlwaysTheObject()
+    {
+        var (converter, outer) = Create(alwaysReturnOptional: true);
+
+        Assert.Equal(typeof(OptionalityDeliveryApiValue), converter.GetDeliveryApiPropertyValueType(outer));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("""{"hasValue":false,"value":"draft"}""")]
+    public void DeliveryApi_NotSet_IsNull(string? source)
+    {
+        Assert.Null(ConvertForDeliveryApi(source));
+        Assert.Null(ConvertForDeliveryApi(source, alwaysReturnOptional: true));
+        _innerConverter.ValueType = typeof(Link);
+        Assert.Null(ConvertForDeliveryApi(source));
+    }
+
+    [Fact]
+    public void DeliveryApi_Set_IsTheWrappedValue()
+    {
+        Assert.Equal("converted:hello", ConvertForDeliveryApi("""{"hasValue":true,"value":"hello"}"""));
+    }
+
+    [Theory]
+    [MemberData(nameof(EmptyValues))]
+    public void DeliveryApi_SetToNothing_IsTheEmptyValue(Type wrapped, object empty)
+    {
+        _innerConverter.ValueType = wrapped;
+
+        Assert.Equal(empty, ConvertForDeliveryApi("""{"hasValue":true}"""));
+    }
+
+    [Fact]
+    public void DeliveryApi_WithNoEmptyValue_IsTheObject()
+    {
+        _innerConverter.ValueType = typeof(Link);
+
+        Assert.Equal(new OptionalityDeliveryApiValue(true, null), ConvertForDeliveryApi("""{"hasValue":true}"""));
+        Assert.Equal(new OptionalityDeliveryApiValue(true, null), ConvertForDeliveryApi("""{"hasValue":true,"value":"throw"}"""));
+    }
+
+    [Fact]
+    public void DeliveryApi_WithAlwaysReturnOptional_IsTheObject()
+    {
+        Assert.Equal(new OptionalityDeliveryApiValue(true, "converted:hello"), ConvertForDeliveryApi("""{"hasValue":true,"value":"hello"}""", alwaysReturnOptional: true));
+        Assert.Equal(new OptionalityDeliveryApiValue(true, string.Empty), ConvertForDeliveryApi("""{"hasValue":true}""", alwaysReturnOptional: true));
+    }
+
+    [Fact]
+    public void DeliveryApi_AWrappedConverterThatThrows_GivesTheEmptyValue()
+    {
+        Assert.Equal(string.Empty, ConvertForDeliveryApi("""{"hasValue":true,"value":"throw"}"""));
+    }
+
+    [Fact]
+    public void DeliveryApi_AMissingWrappedDataType_IsNull()
+    {
+        Assert.Null(ConvertForDeliveryApi("""{"hasValue":true,"value":"hello"}""", innerExists: false));
+    }
 }
