@@ -2,22 +2,20 @@
 @using Umbraco.Cms.Core.Models
 @using Umbraco.Cms.Core.Models.Blocks
 @using Umbraco.Cms.Core.Strings
+@using Umbraco.Community.Optionality.PropertyEditors
 @inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage
 @{
     Layout = null;
 
-    // Each property is an Optional<T>, where T is whatever the wrapped editor returns, so read
-    // HasValue/Value generically rather than per editor.
+    // Not set is null. When set, most properties are the wrapped editor's value, but where null could
+    // also mean "set to nothing" (e.g. a single picker) they're an Optional<T>, whose Value may be null.
     (bool HasValue, object? Value) Read(IPublishedProperty property)
     {
-        object? optional = property.GetValue();
-        Type? type = optional?.GetType();
-        if (type is null || !type.IsGenericType)
-        {
-            return (false, null);
-        }
-
-        return ((bool)type.GetProperty("HasValue")!.GetValue(optional)!, type.GetProperty("Value")!.GetValue(optional));
+        object? value = property.GetValue();
+        Type? type = value?.GetType();
+        return type is { IsGenericType: true } && type.GetGenericTypeDefinition() == typeof(Optional<>)
+            ? (true, type.GetProperty(nameof(Optional<object>.Value))!.GetValue(value))
+            : (value is not null, value);
     }
 
     string Describe(object? value) => value switch
@@ -52,12 +50,14 @@
 <body>
     <h1>@Model.Name</h1>
     <p>
-        Each property wraps a built-in editor in Optionality, so it returns <code>Optional&lt;T&gt;</code>.
-        "No value" means <em>Has value</em> is off, which is different from a value that's empty, zero or false.
+        Each property wraps a built-in editor in Optionality. "No value" means <em>Has value</em> is off, and the
+        property is <code>null</code>, which is different from a value that's empty, zero or false. Most properties
+        are the wrapped editor's type made nullable; those where <code>null</code> could also mean "set to nothing"
+        (a single picker, for example) are an <code>Optional&lt;T&gt;</code>.
     </p>
     <table>
         <thead>
-            <tr><th>Property</th><th>HasValue</th><th>Value</th></tr>
+            <tr><th>Property</th><th>Set</th><th>Value</th></tr>
         </thead>
         <tbody>
             @foreach (IPublishedProperty property in Model.Properties)
@@ -87,5 +87,45 @@
             }
         </tbody>
     </table>
+
+    @if (Model is OptionalityDemo demo)
+    {
+        <h2>Using the values</h2>
+        <table>
+            <tr>
+                <td><code>demo.OptionalTextstring ?? demo.Name</code><br /><span class="type">An override: set (even if empty) wins, otherwise fall back</span></td>
+                <td>"@(demo.OptionalTextstring ?? demo.Name)"</td>
+            </tr>
+            <tr>
+                <td><code>demo.OptionalTextarea ?? "(not set)"</code></td>
+                <td>@(demo.OptionalTextarea ?? "(not set)")</td>
+            </tr>
+            <tr>
+                <td><code>demo.OptionalToggle is null ? "not answered" : demo.OptionalToggle.Value ? "yes" : "no"</code><br /><span class="type">A <code>bool?</code>: yes, no or not answered</span></td>
+                <td>@(demo.OptionalToggle is null ? "not answered" : demo.OptionalToggle.Value ? "yes" : "no")</td>
+            </tr>
+            <tr>
+                <td><code>demo.OptionalInteger + 1</code><br /><span class="type">An <code>int?</code>, so null when not set</span></td>
+                <td>@(demo.OptionalInteger + 1)</td>
+            </tr>
+            <tr>
+                <td><code>demo.OptionalContentPicker is { } picked ? picked.Value?.Name ?? "(set to nothing)" : "(not set)"</code><br /><span class="type">An <code>Optional&lt;IPublishedContent&gt;</code>: <code>??</code> doesn't work with interfaces</span></td>
+                <td>@(demo.OptionalContentPicker is { } picked ? picked.Value?.Name ?? "(set to nothing)" : "(not set)")</td>
+            </tr>
+            <tr>
+                <td><code>Model.Value&lt;int?&gt;("optionalInteger")</code><br /><span class="type">Without Models Builder</span></td>
+                <td>@(Model.Value<int?>("optionalInteger")?.ToString() ?? "null")</td>
+            </tr>
+            <tr>
+                <td><code>@@demo.OptionalTextarea</code><br /><span class="type">Writes nothing when not set</span></td>
+                <td>"@demo.OptionalTextarea"</td>
+            </tr>
+        </table>
+    }
+
+    @foreach (IPublishedContent child in Model.Children())
+    {
+        <p><a href="@child.Url()">@child.Name</a>: culture-variant properties.</p>
+    }
 </body>
 </html>

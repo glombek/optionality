@@ -6,11 +6,9 @@
   </PropertyGroup>
   
   <ItemGroup>
-    <!-- Umbraco API packages - Used by extension templates -->
-    <PackageVersion Include="Umbraco.Cms.Api.Common" Version="18.0.2" />
-    <PackageVersion Include="Umbraco.Cms.Api.Management" Version="18.0.2" />
     <PackageVersion Include="Umbraco.Cms.Web.Common" Version="18.0.2" />
     <PackageVersion Include="Umbraco.Cms.Web.Website" Version="18.0.2" />
-    <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.7" />
+    <!-- Pinned above the version Umbraco brings in (10.0.0), which has a known vulnerability (NU1903). -->
+    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.15" />
   </ItemGroup>
 </Project>

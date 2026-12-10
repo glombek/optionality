@@ -1,10 +1,12 @@
-import { html, customElement, property, state } from "@umbraco-cms/backoffice/external/lit";
+import { css, html, customElement, nothing, property, state } from "@umbraco-cms/backoffice/external/lit";
 import { UmbLitElement } from "@umbraco-cms/backoffice/lit-element";
 import { UmbChangeEvent } from "@umbraco-cms/backoffice/event";
 import { createExtensionElement } from "@umbraco-cms/backoffice/extension-api";
 import { umbExtensionsRegistry } from "@umbraco-cms/backoffice/extension-registry";
 import { UmbDataTypeDetailRepository } from "@umbraco-cms/backoffice/data-type";
+import { UMB_PROPERTY_CONTEXT } from "@umbraco-cms/backoffice/property";
 import { UmbPropertyEditorConfigCollection } from "@umbraco-cms/backoffice/property-editor";
+import { UmbApiError } from "@umbraco-cms/backoffice/resources";
 import type { ManifestPropertyEditorUi, UmbPropertyEditorUiElement } from "@umbraco-cms/backoffice/property-editor";
 
 interface OptionalityValue {
@@ -12,11 +14,25 @@ interface OptionalityValue {
   value: unknown;
 }
 
+/**
+ * A value saved before the property was switched to Optionality is the wrapped editor's value on its
+ * own. Treat it as set (unless it's empty), so switching doesn't hide existing content.
+ */
+function toOptionalityValue(value: unknown): OptionalityValue | undefined {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  if (typeof value === "object" && typeof (value as Partial<OptionalityValue>).hasValue === "boolean") {
+    return value as OptionalityValue;
+  }
+  return { hasValue: !(typeof value === "string" && value.trim() === ""), value };
+}
+
 @customElement("optionality-property-editor")
 export class OptionalityPropertyEditorElement extends UmbLitElement implements UmbPropertyEditorUiElement {
   @property({ attribute: false })
-  public set value(value: OptionalityValue | undefined) {
-    this.#value = value;
+  public set value(value: OptionalityValue | unknown) {
+    this.#value = toOptionalityValue(value);
     this.#syncInnerElement();
   }
   public get value(): OptionalityValue | undefined {
@@ -46,37 +62,70 @@ export class OptionalityPropertyEditorElement extends UmbLitElement implements U
   @state()
   private _innerElement?: UmbPropertyEditorUiElement;
 
+  /** Why there's no wrapped editor to show, e.g. its Data Type has been deleted. */
+  @state()
+  private _problem?: string;
+
+  /** The property's own label, so the toggle can be named after it for screen readers. */
+  @state()
+  private _propertyLabel?: string;
+
+  constructor() {
+    super();
+    this.consumeContext(UMB_PROPERTY_CONTEXT, (context) => {
+      this.observe(context?.label, (label) => (this._propertyLabel = label));
+    });
+  }
+
   readonly #dataTypeRepository = new UmbDataTypeDetailRepository(this);
   #innerDataTypeKey?: string;
 
   async #resolveInnerEditor() {
     const key = this.#config?.getValueByAlias<string>("innerDataTypeKey");
-    if (!key || key === this.#innerDataTypeKey) {
+    if (!key) {
+      this.#innerDataTypeKey = undefined;
+      this.#setProblem("No Data Type has been chosen to wrap. Pick one in this property's Data Type settings.");
+      return;
+    }
+    if (key === this.#innerDataTypeKey) {
       return;
     }
     this.#innerDataTypeKey = key;
 
-    const { data: dataType } = await this.#dataTypeRepository.requestByUnique(key);
-    if (!dataType?.editorUiAlias) {
-      this.#setInnerElement(undefined);
+    const { data: dataType, error } = await this.#dataTypeRepository.requestByUnique(key);
+    if (!dataType) {
+      const notFound = !error || (UmbApiError.isUmbApiError(error) && error.status === 404);
+      if (!notFound) {
+        // Forget the key, so the next config update tries loading it again.
+        this.#innerDataTypeKey = undefined;
+      }
+      this.#setProblem(
+        notFound
+          ? "The Data Type this property wraps no longer exists. Pick another one in this property's Data Type settings. The saved value is kept."
+          : "The Data Type this property wraps couldn't be loaded. Try reloading the page. The saved value is kept.",
+      );
       return;
     }
 
-    const manifest = umbExtensionsRegistry.getByAlias<ManifestPropertyEditorUi>(dataType.editorUiAlias);
-    if (!manifest) {
-      this.#setInnerElement(undefined);
+    const manifest = dataType.editorUiAlias
+      ? umbExtensionsRegistry.getByAlias<ManifestPropertyEditorUi>(dataType.editorUiAlias)
+      : undefined;
+    const element = manifest ? await createExtensionElement(manifest) : undefined;
+    if (!manifest || !element) {
+      this.#setProblem(`The editor for the wrapped Data Type "${dataType.name}" isn't available.`);
       return;
     }
 
-    const element = await createExtensionElement(manifest);
-    if (!element) {
-      this.#setInnerElement(undefined);
-      return;
-    }
+    this._problem = undefined;
 
     element.manifest = manifest;
     element.config = new UmbPropertyEditorConfigCollection(dataType.values ?? []);
     this.#setInnerElement(element);
+  }
+
+  #setProblem(problem: string) {
+    this._problem = problem;
+    this.#setInnerElement(undefined);
   }
 
   #setInnerElement(element: UmbPropertyEditorUiElement | undefined) {
@@ -109,24 +158,60 @@ export class OptionalityPropertyEditorElement extends UmbLitElement implements U
     this.dispatchEvent(new UmbChangeEvent());
   };
 
-  #onHasValueChange(event: Event) {
+  async #onHasValueChange(event: Event) {
     const hasValue = (event.target as HTMLInputElement).checked;
     // Preserve the last inner value on uncheck so re-checking restores the editor's draft.
     this.value = { hasValue, value: this.#value?.value };
     this.dispatchEvent(new UmbChangeEvent());
+
+    if (hasValue) {
+      // Take the user straight to the editor they've just enabled.
+      await this.updateComplete;
+      (this._innerElement as HTMLElement | undefined)?.focus();
+    }
   }
 
   override render() {
+    const hasValue = this.#value?.hasValue ?? false;
+    const label = this.#config?.getValueByAlias<string>("toggleLabel")?.trim() || this.localize.term("optionality_hasValue");
     return html`
-      <uui-toggle
-        label="Has value"
-        ?checked=${this.#value?.hasValue ?? false}
-        ?disabled=${this.readonly}
-        @change=${this.#onHasValueChange}
-      ></uui-toggle>
-      ${this._innerElement}
+      <div class="toggle">
+        <uui-toggle
+          label=${label}
+          aria-label=${this._propertyLabel ? `${this._propertyLabel}: ${label}` : label}
+          ?checked=${hasValue}
+          ?disabled=${this.readonly}
+          @change=${this.#onHasValueChange}
+        ></uui-toggle>
+        ${hasValue || !this._innerElement ? nothing : html`<span class="hint">${this.localize.term("optionality_notSet")}</span>`}
+      </div>
+      ${this._problem ? html`<p class="problem">${this._problem}</p>` : nothing}
+      <div class=${hasValue ? "inner" : "inner unset"}>${this._innerElement}</div>
     `;
   }
+
+  static override styles = css`
+    .problem {
+      color: var(--uui-color-danger);
+      margin: var(--uui-size-space-2) 0 0;
+    }
+    .toggle {
+      display: flex;
+      align-items: center;
+      gap: var(--uui-size-space-3);
+    }
+    .hint {
+      color: var(--uui-color-text-alt);
+      font-size: var(--uui-type-small-size);
+    }
+    .inner:not(:empty) {
+      margin-top: var(--uui-size-space-2);
+    }
+    /* Faded rather than hidden when not set, so the kept value is still visible. */
+    .inner.unset {
+      opacity: 0.6;
+    }
+  `;
 
   public destroy(): void {
     this.#setInnerElement(undefined);

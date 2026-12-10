@@ -3,17 +3,16 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "engines": {
+    "node": ">=24.13",
+    "npm": ">=11"
+  },
   "scripts": {
     "watch": "tsc && vite build --watch",
-    "build": "tsc && vite build",
-    "generate-client": "node scripts/generate-openapi.js https://localhost:5000/umbraco/openapi/umbracocommunityoptionality.json"
+    "build": "tsc && vite build"
   },
   "devDependencies": {
-    "@hey-api/openapi-ts": "^0.97.0",
     "@umbraco-cms/backoffice": "^18.0.2",
-    "chalk": "^5.6.2",
-    "cross-env": "^10.1.0",
-    "node-fetch": "^3.3.2",
     "typescript": "^5.9.3",
     "vite": "^7.3.1"
   }

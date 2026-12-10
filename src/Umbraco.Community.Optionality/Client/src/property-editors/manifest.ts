@@ -28,6 +28,12 @@ export const manifests: Array<ManifestPropertyEditorSchema | ManifestPropertyEdi
             alias: "innerDataTypeKey",
             propertyEditorUiAlias: "Umbraco.Community.Optionality.ConfigEditor",
           },
+          {
+            label: "#optionality_toggleLabelSetting",
+            description: "{#optionality_toggleLabelSettingDescription}",
+            alias: "toggleLabel",
+            propertyEditorUiAlias: "Umb.PropertyEditorUi.TextBox",
+          },
         ],
       },
     },

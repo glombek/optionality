@@ -27,6 +27,7 @@ public class DemoSiteSeeder(
     IContentTypeService contentTypeService,
     IContentService contentService,
     ITemplateService templateService,
+    ILanguageService languageService,
     PropertyEditorCollection propertyEditors,
     IConfigurationEditorJsonSerializer configurationSerializer,
     IShortStringHelper shortStringHelper,
@@ -35,6 +36,8 @@ public class DemoSiteSeeder(
     : INotificationAsyncHandler<UmbracoApplicationStartedNotification>
 {
     public const string DocumentTypeAlias = "optionalityDemo";
+    public const string VariantDocumentTypeAlias = "optionalityVariantDemo";
+    private const string SecondCulture = "da-DK";
     private const string BlockElementTypeAlias = "optionalityDemoBlock";
     private const string BlockListDataTypeName = "Optionality Demo Block List";
 
@@ -66,7 +69,14 @@ public class DemoSiteSeeder(
             IContentType documentType = contentTypeService.Get(DocumentTypeAlias) ?? await CreateSchemaAsync();
             if (!contentService.GetRootContent().Any())
             {
-                CreateSamplePage(documentType);
+                await CreateSamplePageAsync(documentType);
+            }
+
+            IContentType variantType = contentTypeService.Get(VariantDocumentTypeAlias) ?? await CreateVariantSchemaAsync(documentType);
+            IContent? home = contentService.GetRootContent().FirstOrDefault(c => c.ContentType.Alias == DocumentTypeAlias);
+            if (home is not null && contentService.Count(VariantDocumentTypeAlias) == 0)
+            {
+                await CreateVariantPageAsync(home, variantType);
             }
         }
         catch (Exception ex)
@@ -86,7 +96,7 @@ public class DemoSiteSeeder(
             existing = [.. existing, blockList];
         }
 
-        ITemplate template = await templateService.GetAsync(DocumentTypeAlias) ?? await CreateTemplateAsync();
+        ITemplate template = await templateService.GetAsync(DocumentTypeAlias) ?? await CreateTemplateAsync("Optionality Demo", DocumentTypeAlias);
 
         var documentType = new ContentType(shortStringHelper, UmbracoConstants.System.Root)
         {
@@ -167,34 +177,48 @@ public class DemoSiteSeeder(
         return blockList;
     }
 
-    private async Task<ITemplate> CreateTemplateAsync()
+    private async Task<ITemplate> CreateTemplateAsync(string name, string alias)
     {
         // The view is committed; creating the template from its own text keeps the file as it is.
-        string viewPath = Path.Combine(environment.ContentRootPath, "Views", $"{DocumentTypeAlias}.cshtml");
+        string viewPath = Path.Combine(environment.ContentRootPath, "Views", $"{alias}.cshtml");
         string content = System.IO.File.Exists(viewPath) ? await System.IO.File.ReadAllTextAsync(viewPath) : string.Empty;
-        var result = await templateService.CreateAsync("Optionality Demo", DocumentTypeAlias, content, User);
+        var result = await templateService.CreateAsync(name, alias, content, User);
         Check(result, "template");
         return result.Result!;
     }
 
     /// <summary>A page showing the cases Optionality exists for: set, not set, and set to an empty or false value.</summary>
-    private void CreateSamplePage(IContentType documentType)
+    private async Task CreateSamplePageAsync(IContentType documentType)
     {
+        // Saved envelopes record the wrapped Data Type, which Optionality needs to report references
+        // (e.g. the content picker's, for "Used by"), so values set here record it too.
+        var wrapped = new Dictionary<string, Guid>();
+        foreach (IPropertyType propertyType in documentType.CompositionPropertyTypes)
+        {
+            if ((await dataTypeService.GetAsync(propertyType.DataTypeKey))?.ConfigurationObject is OptionalityConfiguration { InnerDataTypeKey: Guid innerKey })
+            {
+                wrapped[propertyType.Alias] = innerKey;
+            }
+        }
+
+        void Set(IContent content, string alias, bool hasValue, object? value) =>
+            content.SetValue(alias, Envelope(hasValue, value, wrapped.TryGetValue(alias, out Guid key) ? key : null));
+
         IContent page = contentService.Create("Optionality Demo", UmbracoConstants.System.Root, documentType);
         Guid blockKey = Guid.NewGuid();
         Guid elementKey = contentTypeService.Get(BlockElementTypeAlias)!.Key;
 
         // Set but false: the difference between "off" and "not answered".
-        page.SetValue("optionalToggle", Envelope(true, false));
+        Set(page, "optionalToggle", true, false);
         // Set but empty: an explicit blank, rather than no value.
-        page.SetValue("optionalTextstring", Envelope(true, string.Empty));
+        Set(page, "optionalTextstring", true, string.Empty);
         // Not set: the inner value is kept, so ticking "Has value" again restores it, but it isn't output.
-        page.SetValue("optionalTextarea", Envelope(false, "This text is kept but not shown, because Has value is off."));
-        page.SetValue("optionalInteger", Envelope(true, 0));
-        page.SetValue("optionalMultiUrlPicker", Envelope(true, new JsonArray(
-            new JsonObject { ["name"] = "Umbraco", ["url"] = "https://umbraco.com", ["target"] = "_blank", ["type"] = "external" })));
-        page.SetValue("optionalRichText", Envelope(true, new JsonObject { ["markup"] = "<p>Rich text with <strong>formatting</strong>.</p>", ["blocks"] = null }));
-        page.SetValue("optionalBlockList", Envelope(true, new JsonObject
+        Set(page, "optionalTextarea", false, "This text is kept but not shown, because Has value is off.");
+        Set(page, "optionalInteger", true, 0);
+        Set(page, "optionalMultiUrlPicker", true, new JsonArray(
+            new JsonObject { ["name"] = "Umbraco", ["url"] = "https://umbraco.com", ["target"] = "_blank", ["type"] = "external" }));
+        Set(page, "optionalRichText", true, new JsonObject { ["markup"] = "<p>Rich text with <strong>formatting</strong>.</p>", ["blocks"] = null });
+        Set(page, "optionalBlockList", true, new JsonObject
         {
             ["layout"] = new JsonObject { [UmbracoConstants.PropertyEditors.Aliases.BlockList] = new JsonArray(new JsonObject { ["contentKey"] = blockKey }) },
             ["contentData"] = new JsonArray(new JsonObject
@@ -205,22 +229,108 @@ public class DemoSiteSeeder(
             }),
             ["settingsData"] = new JsonArray(),
             ["expose"] = new JsonArray(new JsonObject { ["contentKey"] = blockKey, ["culture"] = null, ["segment"] = null }),
-        }));
+        });
         // The media picker is left unset: there's no media in a fresh install.
 
         contentService.Save(page);
 
-        // Picks the page itself, so the content picker has something to show. Stored as the key, as
-        // the backoffice editor sends it: Optionality doesn't yet convert values through the wrapped
-        // editor's value editor (#2), which would store the UDI that the picker normally saves.
-        page.SetValue("optionalContentPicker", Envelope(true, page.Key.ToString()));
+        // Picks the page itself, so the content picker has something to show. Values set here are
+        // stored as-is, so this is the UDI the Content Picker's value editor saves.
+        Set(page, "optionalContentPicker", true, Udi.Create(UmbracoConstants.UdiEntityType.Document, page.Key).ToString());
         contentService.Save(page);
         contentService.Publish(page, ["*"]);
         logger.LogInformation("Created the Optionality demo page");
     }
 
-    private static string Envelope(bool hasValue, object? value) =>
-        new JsonObject { ["hasValue"] = hasValue, ["value"] = JsonSerializer.SerializeToNode(value) }.ToJsonString();
+    /// <summary>
+    /// A culture-variant Document Type, allowed under the demo page, with Optionality properties that
+    /// vary by culture and one that doesn't.
+    /// </summary>
+    private async Task<IContentType> CreateVariantSchemaAsync(IContentType parentType)
+    {
+        IDataType[] dataTypes = (await dataTypeService.GetAllAsync()).ToArray();
+        IDataType Optional(string innerName) => dataTypes.First(d => d.Name == $"Optional {innerName}");
+
+        ITemplate template = await templateService.GetAsync(VariantDocumentTypeAlias)
+            ?? await CreateTemplateAsync("Optionality Variant Demo", VariantDocumentTypeAlias);
+        var variantType = new ContentType(shortStringHelper, UmbracoConstants.System.Root)
+        {
+            Alias = VariantDocumentTypeAlias,
+            Name = "Optionality Variant Demo",
+            Icon = "icon-globe",
+            Variations = ContentVariation.Culture,
+            Description = "Culture-variant Optionality properties.",
+        };
+        foreach ((string alias, string name, string inner, ContentVariation variations) in new[]
+        {
+            ("variantTextstring", "Textstring (varies by culture)", "Textstring", ContentVariation.Culture),
+            ("variantToggle", "Toggle (varies by culture)", "True/false", ContentVariation.Culture),
+            ("invariantTextstring", "Textstring (shared)", "Textstring", ContentVariation.Nothing),
+        })
+        {
+            variantType.AddPropertyType(
+                new PropertyType(shortStringHelper, Optional(inner), alias) { Name = name, Variations = variations },
+                "content",
+                "Content");
+        }
+
+        variantType.AllowedTemplates = [template];
+        variantType.SetDefaultTemplate(template);
+        Check(await contentTypeService.CreateAsync(variantType, User), "variant Document Type");
+
+        // Let the variant page live under the demo page.
+        IContentType parent = contentTypeService.Get(parentType.Key)!;
+        parent.AllowedContentTypes = [.. parent.AllowedContentTypes ?? [], new ContentTypeSort(variantType.Key, 0, variantType.Alias)];
+        Check(await contentTypeService.UpdateAsync(parent, User), "Document Type");
+        logger.LogInformation("Created the Optionality variant demo Document Type");
+        return variantType;
+    }
+
+    /// <summary>
+    /// A second language and a culture-variant page under the demo page, with different Optionality
+    /// values per culture: the "Has value" toggle and the value are both stored per culture.
+    /// </summary>
+    private async Task CreateVariantPageAsync(IContent home, IContentType variantType)
+    {
+        string defaultCulture = await languageService.GetDefaultIsoCodeAsync();
+        if (await languageService.GetAsync(SecondCulture) is null)
+        {
+            var result = await languageService.CreateAsync(new Language(SecondCulture, "Danish"), User);
+            if (!result.Success)
+            {
+                throw new InvalidOperationException($"Couldn't create the demo language: {result.Status}");
+            }
+        }
+
+        IDataType[] dataTypes = (await dataTypeService.GetAllAsync()).ToArray();
+        Guid? Wrapped(string innerName) =>
+            (dataTypes.First(d => d.Name == $"Optional {innerName}").ConfigurationObject as OptionalityConfiguration)?.InnerDataTypeKey;
+        Guid? textstring = Wrapped("Textstring");
+        Guid? toggle = Wrapped("True/false");
+
+        IContent page = contentService.Create("Variant demo", home.Id, variantType);
+        page.SetCultureName("Variant demo", defaultCulture);
+        page.SetCultureName("Variant-demo", SecondCulture);
+        page.SetValue("variantTextstring", Envelope(true, "Set in the default language", textstring), defaultCulture);
+        page.SetValue("variantTextstring", Envelope(false, "Kept, but not set in Danish", textstring), SecondCulture);
+        page.SetValue("variantToggle", Envelope(false, null, toggle), defaultCulture);
+        page.SetValue("variantToggle", Envelope(true, 1, toggle), SecondCulture);
+        page.SetValue("invariantTextstring", Envelope(true, "The same in every language", textstring));
+        contentService.Save(page);
+        contentService.Publish(page, ["*"]);
+        logger.LogInformation("Created the Optionality variant demo page");
+    }
+
+    private static string Envelope(bool hasValue, object? value, Guid? innerDataTypeKey)
+    {
+        var envelope = new JsonObject { ["hasValue"] = hasValue, ["value"] = JsonSerializer.SerializeToNode(value) };
+        if (innerDataTypeKey is Guid key)
+        {
+            envelope["dataType"] = key;
+        }
+
+        return envelope.ToJsonString();
+    }
 
     private static void Check<TStatus>(Attempt<TStatus> result, string what)
     {

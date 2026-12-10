@@ -10,36 +10,38 @@
   <PropertyGroup>
     <PackageId>Umbraco.Community.Optionality</PackageId>
     <Product>Umbraco.Community.Optionality</Product>
-    <Title>Umbraco.Community.Optionality</Title>
+    <Title>Optionality</Title>
+    <!-- Pre-release until 1.0. Release builds override this from the tag (-p:Version=...). -->
+    <Version>0.1.0-alpha.1</Version>
+    <Description>Makes any Umbraco property explicitly optional by wrapping another Data Type, so "not set" can be told apart from a value that's empty, zero or false.</Description>
+    <Authors>Joe Glombek</Authors>
+    <PackageTags>umbraco umbraco-marketplace umbraco-cms property-editor optional nullable</PackageTags>
+    <PackageProjectUrl>https://github.com/glombek/optionality</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/glombek/optionality</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <!-- Add <PackageLicenseExpression> (and a LICENSE file) once the licence is chosen. -->
   </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
 
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
-  <!-- Central package management - no versions -->
   <ItemGroup>
-    <PackageReference Include="Umbraco.Cms.Api.Common" />
-    <PackageReference Include="Umbraco.Cms.Api.Management" />
-    <PackageReference Include="Umbraco.Cms.Web.Common" />
-    <PackageReference Include="Umbraco.Cms.Web.Website" />
-
-    <!--
-      Microsoft.AspNetCore.OpenApi is available transitively from the Umbraco packages above, but we
-      take a direct dependency here because extension code directly uses types from this package
-      (IOpenApiDocumentTransformer, IOpenApiOperationTransformer, etc.) and from Microsoft.OpenApi
-      (OpenApiInfo). Without a direct reference, this project's Microsoft.AspNetCore.OpenApi version
-      is determined solely by NuGet's transitive resolution, which can resolve to a different version
-      than the host site project (e.g. a newer patch). When that happens, the different
-      Microsoft.OpenApi versions can conflict at runtime, causing custom OpenAPI documents registered
-      by the extension to fail to appear.
-      Most other transitive dependencies don't have this problem because extension code doesn't use
-      their types directly - only Microsoft.AspNetCore.OpenApi / Microsoft.OpenApi types are
-      referenced in the composer.
-    -->
-    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <InternalsVisibleTo Include="Umbraco.Community.Optionality.Tests" />
   </ItemGroup>
 
+  <!-- Central package management - no versions -->
+  <ItemGroup>
+    <PackageReference Include="Umbraco.Cms.Web.Common" />
+    <PackageReference Include="Umbraco.Cms.Web.Website" />
+    <!-- Pinned above the version Umbraco brings in, which has a known vulnerability (NU1903). -->
+    <PackageReference Include="System.Security.Cryptography.Pkcs" />
+  </ItemGroup>
 
   <ItemGroup>
     <!-- Don't include the client folder as part of packaging nuget build -->
@@ -51,6 +53,46 @@
 
   <ItemGroup>
     <Folder Include="wwwroot\" />
+  </ItemGroup>
+
+  <!--
+    Builds the backoffice client (Client/) into wwwroot/App_Plugins as part of dotnet build and pack,
+    so a clean clone or CI doesn't need a separate npm step. wwwroot/App_Plugins is gitignored.
+    Skipped when the client is up to date, and in IDE design-time builds. Turn it off with
+    -p:OptionalityBuildClient=false, e.g. while running `npm run watch` in Client.
+    npm ci runs again only when package-lock.json is newer than node_modules' copy of it.
+  -->
+  <PropertyGroup>
+    <OptionalityBuildClient Condition="'$(OptionalityBuildClient)' == ''">true</OptionalityBuildClient>
+    <OptionalityClientDir>$(MSBuildProjectDirectory)/Client</OptionalityClientDir>
+    <OptionalityClientOutput>$(MSBuildProjectDirectory)/wwwroot/App_Plugins/UmbracoCommunityOptionality/umbraco-community-optionality.js</OptionalityClientOutput>
+  </PropertyGroup>
+
+  <Target
+    Name="OptionalityInstallClient"
+    Condition="'$(OptionalityBuildClient)' == 'true' And '$(DesignTimeBuild)' != 'true'"
+    Inputs="$(OptionalityClientDir)/package-lock.json"
+    Outputs="$(OptionalityClientDir)/node_modules/.package-lock.json">
+    <Exec Command="npm ci" WorkingDirectory="$(OptionalityClientDir)" />
+  </Target>
+
+  <Target
+    Name="OptionalityBuildClient"
+    BeforeTargets="AssignTargetPaths"
+    DependsOnTargets="OptionalityInstallClient"
+    Condition="'$(OptionalityBuildClient)' == 'true' And '$(DesignTimeBuild)' != 'true'"
+    Inputs="@(OptionalityClientSource)"
+    Outputs="$(OptionalityClientOutput)">
+    <Exec Command="npm run build" WorkingDirectory="$(OptionalityClientDir)" />
+    <!-- The files didn't exist when items were evaluated, so add them now for static web assets and pack. -->
+    <ItemGroup>
+      <Content Remove="wwwroot/App_Plugins/**" />
+      <Content Include="wwwroot/App_Plugins/**" />
+    </ItemGroup>
+  </Target>
+
+  <ItemGroup>
+    <OptionalityClientSource Include="Client/src/**/*;Client/public/**/*;Client/package.json;Client/package-lock.json;Client/tsconfig.json;Client/vite.config.ts" />
   </ItemGroup>
 
 </Project>
