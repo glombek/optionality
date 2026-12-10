@@ -57,8 +57,9 @@
   <!--
     Builds the backoffice client (Client/) into wwwroot/App_Plugins as part of dotnet build and pack,
     so a clean clone or CI doesn't need a separate npm step. wwwroot/App_Plugins is gitignored.
-    Skipped when the client is up to date. Turn it off with -p:OptionalityBuildClient=false, e.g.
-    while running `npm run watch` in Client.
+    Skipped when the client is up to date, and in IDE design-time builds. Turn it off with
+    -p:OptionalityBuildClient=false, e.g. while running `npm run watch` in Client.
+    npm ci runs again only when package-lock.json is newer than node_modules' copy of it.
   -->
   <PropertyGroup>
     <OptionalityBuildClient Condition="'$(OptionalityBuildClient)' == ''">true</OptionalityBuildClient>
@@ -66,7 +67,11 @@
     <OptionalityClientOutput>$(MSBuildProjectDirectory)/wwwroot/App_Plugins/UmbracoCommunityOptionality/umbraco-community-optionality.js</OptionalityClientOutput>
   </PropertyGroup>
 
-  <Target Name="OptionalityInstallClient" Condition="'$(OptionalityBuildClient)' == 'true' And !Exists('$(OptionalityClientDir)/node_modules')">
+  <Target
+    Name="OptionalityInstallClient"
+    Condition="'$(OptionalityBuildClient)' == 'true' And '$(DesignTimeBuild)' != 'true'"
+    Inputs="$(OptionalityClientDir)/package-lock.json"
+    Outputs="$(OptionalityClientDir)/node_modules/.package-lock.json">
     <Exec Command="npm ci" WorkingDirectory="$(OptionalityClientDir)" />
   </Target>
 
@@ -74,7 +79,7 @@
     Name="OptionalityBuildClient"
     BeforeTargets="AssignTargetPaths"
     DependsOnTargets="OptionalityInstallClient"
-    Condition="'$(OptionalityBuildClient)' == 'true'"
+    Condition="'$(OptionalityBuildClient)' == 'true' And '$(DesignTimeBuild)' != 'true'"
     Inputs="@(OptionalityClientSource)"
     Outputs="$(OptionalityClientOutput)">
     <Exec Command="npm run build" WorkingDirectory="$(OptionalityClientDir)" />

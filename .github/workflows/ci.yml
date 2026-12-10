@@ -1,8 +1,10 @@
-# Builds the client and the solution and runs the tests, on every push and pull request.
+# Builds the client and the solution and runs the tests, on pull requests and on pushes to the
+# main branches (pull request branches are covered by the pull_request trigger).
 name: CI
 
 on:
   push:
+    branches: [main, initial-build]
   pull_request:
 
 permissions:
@@ -20,7 +22,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
           cache-dependency-path: src/Umbraco.Community.Optionality/Client/package-lock.json
 
