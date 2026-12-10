@@ -63,7 +63,7 @@ public class OptionalityValueConverterSelectionTests
             "Umbraco.Community.Optionality.PropertyEditorUi",
             new Lazy<object?>(() => new OptionalityConfiguration { InnerDataTypeKey = InnerKey })));
 
-        return (new OptionalityValueConverter(dataTypeService, contentTypeFactory, NullLogger<OptionalityValueConverter>.Instance), outer);
+        return (TestConverters.Create(dataTypeService, contentTypeFactory), outer);
     }
 
     [Fact]
@@ -71,12 +71,12 @@ public class OptionalityValueConverterSelectionTests
     {
         var (converter, outer) = Create(new GenericConverter(), new SpecificConverter());
 
-        Assert.Equal(typeof(Optional<bool>), converter.GetPropertyValueType(outer));
+        Assert.Equal(typeof(bool?), converter.GetPropertyValueType(outer));
         Assert.Equal(PropertyCacheLevel.None, converter.GetPropertyCacheLevel(outer));
 
         IPublishedElement owner = Substitute.For<IPublishedElement>();
         object? inter = converter.ConvertSourceToIntermediate(owner, outer, """{"hasValue":true,"value":1}""", false);
-        Assert.Equal(new Optional<bool>(true, true), converter.ConvertIntermediateToObject(owner, outer, PropertyCacheLevel.Element, inter, false));
+        Assert.Equal(true, converter.ConvertIntermediateToObject(owner, outer, PropertyCacheLevel.Element, inter, false));
     }
 
     [Fact]
@@ -88,6 +88,6 @@ public class OptionalityValueConverterSelectionTests
 
         IPublishedElement owner = Substitute.For<IPublishedElement>();
         object? inter = converter.ConvertSourceToIntermediate(owner, outer, """{"hasValue":true,"value":"text"}""", false);
-        Assert.Equal(new Optional<object>(true, "text"), converter.ConvertIntermediateToObject(owner, outer, PropertyCacheLevel.Element, inter, false));
+        Assert.Equal(new Optional<object>("text"), converter.ConvertIntermediateToObject(owner, outer, PropertyCacheLevel.Element, inter, false));
     }
 }

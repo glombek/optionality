@@ -10,7 +10,7 @@ Makes any Umbraco property **explicitly optional** by wrapping another Data Type
 - **Empty vs not set:** an intentionally blank subtitle is different from one nobody filled in.
 - **Overrides:** "use this title instead of the page name", where an empty override is still an override.
 
-In Razor, an Optionality property is an `Optional<T>`, where `T` is whatever the wrapped Data Type returns, with `HasValue` and `Value`.
+In Razor, an Optionality property is `null` when it isn't set, so `??` falls back to something else. See [Using the values in Razor](#using-the-values-in-razor).
 
 ## Install
 
@@ -59,7 +59,7 @@ cd ../../Umbraco.Community.Optionality.Demo
 dotnet run
 ```
 
-- The sample page is at http://localhost:56156/. It lists every Optionality property with its `HasValue` and value.
+- The sample page is at http://localhost:56156/. It lists every Optionality property with its type, whether it's set, and its value.
 - The backoffice is at https://localhost:44323/umbraco. Log in as `admin@example.com` with password `1234567890`.
 - To start again, stop the site and delete `src/Umbraco.Community.Optionality.Demo/umbraco/Data/Umbraco.sqlite.db*`.
 
@@ -67,25 +67,73 @@ A second page, **Variant demo**, adds a Danish language and culture-variant Opti
 
 The schema and sample content come from `DemoSite/DemoSiteSeeder.cs`, which only creates what's missing, so backoffice changes survive restarts.
 
-## Using `Optional<T>` in Razor
+## Using the values in Razor
 
-An Optionality property returns `Optional<T>`, where `T` is whatever the wrapped Data Type returns, e.g. `Optional<string>` for a Textstring or `Optional<IPublishedContent>` for a Content Picker. Models Builder generates these types for you.
+An Optionality property is `null` when "Has value" is off. When it's on, it's the wrapped Data Type's value, with its type made nullable, so the type tells you whether "set to nothing" is possible:
+
+| Wrapped type | Property type | Not set | Set to nothing |
+|---|---|---|---|
+| `bool`, numbers, enums | `T?` (`bool?`, `int?`, …) | `null` | the wrapped value (`false`, `0`) |
+| `string` | `string?` | `null` | `""` |
+| Collections: `IEnumerable<X>`, `IReadOnlyList<X>`, `IList<X>`, arrays… | the same type | `null` | empty |
+| `BlockListModel`, `BlockGridModel`, `IHtmlEncodedString` (Rich Text) | the same type | `null` | `BlockListModel.Empty`, `BlockGridModel.Empty`, empty HTML |
+| Everything else: `IPublishedContent`, `IPublishedElement`, `MediaWithCrops`, `Link`, `ImageCropperValue`, dates, already-nullable types, `object`, other packages' types | `Optional<T>` | `null` | an `Optional<T>` whose `Value` is `null` |
+
+For the types in the last row, `null` would mean both "not set" and "set to nothing" (e.g. a Content Picker that's on, with nothing picked), so the property is an `Optional<T>` instead: `null` when not set, and an `Optional<T>` holding the value (maybe `null`) when set. Which wrapped type a property has depends on the wrapped Data Type's settings: a Multi URL Picker limited to one link is a `Link`, not a list.
 
 ```cshtml
 @* An override: a set value wins, even if it's empty; otherwise fall back. *@
-<h1>@(Model.TitleOverride.HasValue ? Model.TitleOverride.Value : Model.Name)</h1>
-<h1>@Model.TitleOverride.GetValueOrDefault(Model.Name)</h1>
+<h1>@(Model.TitleOverride ?? Model.Name)</h1>
 
-@if (Model.IsFeatured.TryGetValue(out bool featured)) { … }   @* answered yes or no, rather than left unset *@
+@if (Model.IsFeatured is bool featured) { … }   @* answered yes or no, rather than left unset *@
 
-@Model.Subtitle                                                 @* writes nothing when not set *@
-@(Model.Price.Map(p => p.ToString("C")))                       @* transforms a set value, keeping "not set" *@
+@Model.Subtitle                                 @* writes nothing when not set *@
+
+@* Optional<T> converts to T, so ?? works for it too: *@
+<a href="@((Model.LinkOverride ?? Model.Link)?.Url)">…</a>   @* not set → Link; set to nothing → null *@
 
 @* Without Models Builder *@
-@(Model.Value<Optional<string>>("titleOverride").GetValueOrDefault(Model.Name))
+@(Model.Value<string>("titleOverride") ?? Model.Name)
 ```
 
-Converting an `Optional<T>` to `T` has to be done explicitly (`(string?)Model.TitleOverride`), so "not set" can't silently turn into a default value.
+**Interfaces:** C# never applies a conversion to or from an interface, so `??` doesn't compile (`CS0019`) when the type or the fallback is an interface, such as `IPublishedContent`, `IPublishedElement` or a Models Builder composition. Use one of these instead:
+
+```cshtml
+@((Model.PageOverride is { } o ? o.Value : Model.Page)?.Name)   @* keeps "set to nothing" *@
+@((Model.PageOverride?.Value ?? Model.Page)?.Name)              @* "set to nothing" falls back too *@
+```
+
+**Careful:** the conversion also lets `Link? link = Model.LinkOverride;` compile, which turns "not set" into `null`, the same as "set to nothing". Keep the `Optional<Link>` if you need the difference.
+
+`Optional<T>` has `Value`, equality and `ToString()` (so `@Model.LinkOverride` writes the value), and nothing else.
+
+### Always return `Optional<T>`
+
+To make every Optionality property an `Optional<T>`, value types included, for one convention across your code:
+
+```json
+"Optionality": { "AlwaysReturnOptional": true }
+```
+
+It's read at startup, so restart the site, and regenerate your models, after changing it. It doesn't change the Content Delivery API's output.
+
+### Empty values for other types
+
+Other packages' types return `Optional<T>`, because Optionality only uses empty values it knows can't be mistaken for real ones. To give one of your types an empty value, so it returns `T?` instead, register an `IOptionalityEmptyValueProvider`:
+
+```csharp
+public class MyEmptyValues : IOptionalityEmptyValueProvider
+{
+    public bool HasEmptyValue(Type type) => type == typeof(MyListModel);
+    public object GetEmptyValue(Type type) => MyListModel.Empty;
+}
+
+public class MyComposer : IComposer
+{
+    public void Compose(IUmbracoBuilder builder) =>
+        builder.OptionalityEmptyValueProviders().Append<MyEmptyValues>();
+}
+```
 
 ## Variants
 
@@ -97,11 +145,11 @@ You can change an existing property's Data Type to an Optionality Data Type wrap
 
 ## Changing the wrapped Data Type
 
-You can change which Data Type an Optionality Data Type wraps, or change the wrapped Data Type itself, at any time. It takes effect straight away, without a restart, including the `Optional<T>` type Razor sees. With Models Builder's `InMemoryAuto` mode the generated models update too; with `SourceCodeAuto` or `SourceCodeManual`, regenerate the models (and rebuild) to pick up a new `Optional<T>` type.
+You can change which Data Type an Optionality Data Type wraps, or change the wrapped Data Type itself, at any time. It takes effect straight away, without a restart, including the property's type in Razor. A new wrapped type can switch a property between `T?` and `Optional<T>` (see [Using the values in Razor](#using-the-values-in-razor)). With Models Builder's `InMemoryAuto` mode the generated models update too; with `SourceCodeAuto` or `SourceCodeManual`, regenerate the models (and rebuild) to pick up the new type.
 
 Existing values are kept as they were saved:
-- If a saved value can't be read by the new wrapped Data Type (e.g. text saved under a Textstring, now wrapped as a Numeric), the property still reports that it has a value, but with the new type's default value. The failure is logged as a warning.
-- If the wrapped Data Type is deleted, the property reads as `Optional<object>` with no value. In the backoffice, the property says the wrapped Data Type no longer exists, and the saved value is kept until another Data Type is picked.
+- If a saved value can't be read by the new wrapped Data Type (e.g. text saved under a Textstring, now wrapped as a Numeric), the property is still set, but to nothing: the type's empty value (e.g. `""` or an empty list), or an `Optional<T>` whose `Value` is `null`. The failure is logged as a warning.
+- If the wrapped Data Type is deleted, the property is an `Optional<object>` and reads as not set (`null`). In the backoffice, the property says the wrapped Data Type no longer exists, and the saved value is kept until another Data Type is picked.
 
 ## Building
 

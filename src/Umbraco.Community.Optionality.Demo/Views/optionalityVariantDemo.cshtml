@@ -1,18 +1,19 @@
 ﻿@using Umbraco.Cms.Core.Services
+@using Umbraco.Community.Optionality.PropertyEditors
 @inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage
 @inject ILanguageService LanguageService
 @{
     Layout = null;
     string[] cultures = (await LanguageService.GetAllAsync()).Select(l => l.IsoCode).ToArray();
 
-    // Optional<T> for any T: read HasValue and Value without knowing the wrapped editor's type.
+    // Not set is null; an Optional<T> is set, with its Value; anything else is a value that's set.
     (bool HasValue, object? Value) Read(IPublishedProperty property, string? culture)
     {
-        object? optional = property.GetValue(culture);
-        Type? type = optional?.GetType();
-        return type is { IsGenericType: true }
-            ? ((bool)type.GetProperty("HasValue")!.GetValue(optional)!, type.GetProperty("Value")!.GetValue(optional))
-            : (false, null);
+        object? value = property.GetValue(culture);
+        Type? type = value?.GetType();
+        return type is { IsGenericType: true } && type.GetGenericTypeDefinition() == typeof(Optional<>)
+            ? (true, type.GetProperty(nameof(Optional<object>.Value))!.GetValue(value))
+            : (value is not null, value);
     }
 }
 <!doctype html>

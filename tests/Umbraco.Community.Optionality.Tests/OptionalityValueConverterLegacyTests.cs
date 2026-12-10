@@ -48,10 +48,7 @@ public class OptionalityValueConverterLegacyTests
         _innerConverter.ConvertIntermediateToObject(_owner, Arg.Any<IPublishedPropertyType>(), Arg.Any<PropertyCacheLevel>(), Arg.Any<object?>(), Arg.Any<bool>())
             .Returns(call => call.ArgAt<object?>(3));
 
-        _converter = new OptionalityValueConverter(
-            dataTypeService,
-            contentTypeFactory,
-            NullLogger<OptionalityValueConverter>.Instance);
+        _converter = TestConverters.Create(dataTypeService, contentTypeFactory);
     }
 
     private object? Convert(object? source, Type innerType)
@@ -64,7 +61,7 @@ public class OptionalityValueConverterLegacyTests
     [Fact]
     public void PlainText_IsSet()
     {
-        Assert.Equal(new Optional<string>(true, "Some text"), Convert("Some text", typeof(string)));
+        Assert.Equal("Some text", Convert("Some text", typeof(string)));
         _innerConverter.Received().ConvertSourceToIntermediate(_owner, Arg.Any<IPublishedPropertyType>(), "Some text", false);
     }
 
@@ -73,7 +70,7 @@ public class OptionalityValueConverterLegacyTests
     {
         const string stored = """{"hasValue":true,"value":12345678901234.5678}""";
 
-        Assert.Equal(new Optional<decimal>(true, 12345678901234.5678m), Convert(stored, typeof(decimal)));
+        Assert.Equal(12345678901234.5678m, Convert(stored, typeof(decimal)));
         _innerConverter.Received().ConvertSourceToIntermediate(_owner, Arg.Any<IPublishedPropertyType>(), 12345678901234.5678m, false);
     }
 
@@ -81,14 +78,14 @@ public class OptionalityValueConverterLegacyTests
     public void AnInteger_IsSet()
     {
         // A Numeric property stores an integer, not text.
-        Assert.Equal(new Optional<int>(true, 42), Convert(42, typeof(int)));
+        Assert.Equal(42, Convert(42, typeof(int)));
         _innerConverter.Received().ConvertSourceToIntermediate(_owner, Arg.Any<IPublishedPropertyType>(), 42, false);
     }
 
     [Fact]
     public void JsonTextSavedBeforeSwitching_ReachesTheWrappedConverterAsItWasStored()
     {
-        Assert.Equal(new Optional<string>(true, "[1,2]"), Convert("[1,2]", typeof(string)));
+        Assert.Equal("[1,2]", Convert("[1,2]", typeof(string)));
     }
 
     [Theory]
@@ -97,13 +94,13 @@ public class OptionalityValueConverterLegacyTests
     [InlineData("   ")]
     public void NothingOrBlankText_IsNotSet(string? source)
     {
-        Assert.Equal(new Optional<string>(false, null), Convert(source, typeof(string)));
+        Assert.Null(Convert(source, typeof(string)));
         _innerConverter.DidNotReceiveWithAnyArgs().ConvertSourceToIntermediate(default!, default!, default, default);
     }
 
     [Fact]
     public void NothingSavedForANumeric_IsNotSet()
     {
-        Assert.Equal(new Optional<int>(false, 0), Convert(null, typeof(int)));
+        Assert.Null(Convert(null, typeof(int)));
     }
 }

@@ -55,10 +55,7 @@ public class OptionalityValueConverterVariantTests
     [Fact]
     public void PropertiesSharingADataType_EachGetTheirOwnInnerPropertyType()
     {
-        var converter = new OptionalityValueConverter(
-            _dataTypeService,
-            _contentTypeFactory,
-            NullLogger<OptionalityValueConverter>.Instance);
+        var converter = TestConverters.Create(_dataTypeService, _contentTypeFactory);
         IPublishedContentType variantPage = Substitute.For<IPublishedContentType>();
         IPublishedContentType otherPage = Substitute.For<IPublishedContentType>();
         IPublishedPropertyType variant = Outer(variantPage, "variantTextstring", ContentVariation.Culture);
@@ -69,7 +66,7 @@ public class OptionalityValueConverterVariantTests
         foreach (IPublishedPropertyType outer in new[] { variant, invariant, elsewhere })
         {
             object? inter = converter.ConvertSourceToIntermediate(owner, outer, """{"hasValue":true,"value":"x"}""", false);
-            Assert.Equal(new Optional<string>(true, "x"), converter.ConvertIntermediateToObject(owner, outer, PropertyCacheLevel.Element, inter, false));
+            Assert.Equal("x", converter.ConvertIntermediateToObject(owner, outer, PropertyCacheLevel.Element, inter, false));
         }
 
         _innerConverter.Received().ConvertIntermediateToObject(owner, Inner(variantPage, "variantTextstring", ContentVariation.Culture), Arg.Any<PropertyCacheLevel>(), "x", false);
@@ -80,10 +77,7 @@ public class OptionalityValueConverterVariantTests
     [Fact]
     public void ThePropertyType_IsResolvedOnce()
     {
-        var converter = new OptionalityValueConverter(
-            _dataTypeService,
-            _contentTypeFactory,
-            NullLogger<OptionalityValueConverter>.Instance);
+        var converter = TestConverters.Create(_dataTypeService, _contentTypeFactory);
         IPublishedPropertyType outer = Outer(Substitute.For<IPublishedContentType>(), "prop", ContentVariation.Culture);
 
         converter.GetPropertyValueType(outer);

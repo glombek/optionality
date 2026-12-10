@@ -5,7 +5,9 @@ using Umbraco.Cms.Core.Models.PublishedContent;
 using Umbraco.Cms.Core.PropertyEditors;
 using Microsoft.Extensions.Logging;
 using Umbraco.Cms.Core.PropertyEditors.DeliveryApi;
+using Microsoft.Extensions.Options;
 using Umbraco.Cms.Core.Services;
+using Umbraco.Community.Optionality.EmptyValues;
 
 namespace Umbraco.Community.Optionality.PropertyEditors;
 
@@ -14,6 +16,8 @@ public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryAp
     private readonly IDataTypeService _dataTypeService;
     private readonly IPublishedContentTypeFactory _contentTypeFactory;
     private readonly ILogger<OptionalityValueConverter> _logger;
+    private readonly OptionalityEmptyValueProviderCollection _emptyValues;
+    private readonly bool _alwaysReturnOptional;
 
     // Keyed by the outer published property type, not its Data Type id: several properties can share
     // one Optionality Data Type with different content types, aliases and variations, and each needs
@@ -25,11 +29,17 @@ public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryAp
     public OptionalityValueConverter(
         IDataTypeService dataTypeService,
         IPublishedContentTypeFactory contentTypeFactory,
-        ILogger<OptionalityValueConverter> logger)
+        ILogger<OptionalityValueConverter> logger,
+        OptionalityEmptyValueProviderCollection emptyValues,
+        IOptions<OptionalitySettings> settings)
     {
         _dataTypeService = dataTypeService;
         _contentTypeFactory = contentTypeFactory;
         _logger = logger;
+        _emptyValues = emptyValues;
+
+        // Read once: it decides properties' types, so changing it means regenerating models anyway.
+        _alwaysReturnOptional = settings.Value.AlwaysReturnOptional;
     }
 
     public override bool IsConverter(IPublishedPropertyType propertyType) =>
@@ -40,8 +50,23 @@ public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryAp
     // conversions are the wrapped Data Type's, with Umbraco's own choice of converter (e.g. a specific
     // converter wins over a [DefaultPropertyValueConverter]), so Optionality never picks one itself.
 
-    public override Type GetPropertyValueType(IPublishedPropertyType propertyType) =>
-        typeof(Optional<>).MakeGenericType(ResolveInner(propertyType)?.ModelClrType ?? typeof(object));
+    // Return types (see README): "not set" is null. When the wrapped type has an empty value (e.g.
+    // "" for text, an empty list, false or 0), the property is that type made nullable, and a wrapped
+    // converter's null becomes the empty value, so null always means "not set". Otherwise null can't
+    // tell "not set" from "set to nothing", so the property is an Optional<T>, which is null when not
+    // set and holds the value (maybe null) when set. Optionality:AlwaysReturnOptional makes every
+    // property an Optional<T>.
+
+    public override Type GetPropertyValueType(IPublishedPropertyType propertyType)
+    {
+        Type wrapped = ResolveInner(propertyType)?.ModelClrType ?? typeof(object);
+        if (UsesOptional(wrapped))
+        {
+            return typeof(Optional<>).MakeGenericType(wrapped);
+        }
+
+        return wrapped.IsValueType ? typeof(Nullable<>).MakeGenericType(wrapped) : wrapped;
+    }
 
     public override PropertyCacheLevel GetPropertyCacheLevel(IPublishedPropertyType propertyType) =>
         ResolveInner(propertyType)?.CacheLevel ?? PropertyCacheLevel.Element;
@@ -61,32 +86,37 @@ public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryAp
         bool preview)
     {
         IPublishedPropertyType? inner = ResolveInner(propertyType);
-        var innerType = inner?.ModelClrType ?? typeof(object);
-        var optionalType = typeof(Optional<>).MakeGenericType(innerType);
-
-        var envelope = inter as OptionalityEnvelope;
-        if (envelope is null || !envelope.HasValue || inner is null)
+        if (inter is not OptionalityEnvelope { HasValue: true } envelope || inner is null)
         {
-            return Activator.CreateInstance(optionalType, false, GetDefault(innerType));
+            // Not set, or there's no wrapped Data Type to read the value with.
+            return null;
         }
 
+        object? value;
         try
         {
             var innerInter = inner.ConvertSourceToInter(owner, envelope.Value, preview);
-            var result = inner.ConvertInterToObject(owner, referenceCacheLevel, innerInter, preview);
-            return Activator.CreateInstance(optionalType, true, result ?? GetDefault(innerType));
+            value = inner.ConvertInterToObject(owner, referenceCacheLevel, innerInter, preview);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // Usually a value saved under a different wrapped Data Type (see README "Changing the wrapped
-            // Data Type"). It's still set, so report it as set, with the wrapped type's default value.
+            // Data Type"). It's still set, so it's set to nothing: the empty value, or an Optional<T>
+            // holding null.
             _logger.LogWarning(
                 ex,
-                "Couldn't convert the Optionality value of {Alias} on {Owner} with its wrapped Data Type; using the default value",
+                "Couldn't convert the Optionality value of {Alias} on {Owner} with its wrapped Data Type; using no value",
                 propertyType.Alias,
                 owner.Key);
-            return Activator.CreateInstance(optionalType, true, GetDefault(innerType));
+            value = null;
         }
+
+        // ClrType is ModelClrType with Models Builder's placeholders replaced by the real model types.
+        Type wrapped = inner.ClrType ?? inner.ModelClrType;
+        value ??= _emptyValues.GetEmptyValue(wrapped);
+        return UsesOptional(inner.ModelClrType)
+            ? Activator.CreateInstance(typeof(Optional<>).MakeGenericType(wrapped), [value])
+            : value;
     }
 
     // Content Delivery API: always { "hasValue": bool, "value": … }, so a headless client can tell
@@ -158,7 +188,8 @@ public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryAp
             : _contentTypeFactory.CreatePropertyType(propertyType.ContentType, propertyType.Alias, dataType.Id, propertyType.Variations);
     }
 
-    private static object? GetDefault(Type type) => type.IsValueType ? Activator.CreateInstance(type) : null;
+    /// <summary>Whether a property wrapping <paramref name="wrapped"/> returns <see cref="Optional{T}"/>, rather than <paramref name="wrapped"/> made nullable.</summary>
+    private bool UsesOptional(Type wrapped) => _alwaysReturnOptional || !_emptyValues.HasEmptyValue(wrapped);
 
     // A class, as ConditionalWeakTable needs one, and null (no wrapped Data Type) is cached too.
     private sealed record InnerResolution(IPublishedPropertyType? Inner);

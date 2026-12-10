@@ -1,3 +1,4 @@
+using Umbraco.Cms.Core.Models;
 using Umbraco.Community.Optionality.PropertyEditors;
 using Xunit;
 
@@ -5,108 +6,66 @@ namespace Umbraco.Community.Optionality.Tests;
 
 public class OptionalTests
 {
+    private static readonly Link Fallback = new() { Name = "Fallback" };
+
     [Fact]
-    public void None_HasNoValue()
+    public void Coalescing_FallsBackOnlyWhenNotSet()
     {
-        Assert.False(Optional<string>.None.HasValue);
-        Assert.Null(Optional<string>.None.Value);
+        Optional<Link>? notSet = null;
+        Optional<Link> setToNothing = new(null);
+        Optional<Link> set = new(new Link { Name = "Override" });
+
+        // Optional<Link> ?? Link is a Link, through the implicit conversion.
+        Link? fromNotSet = notSet ?? Fallback;
+        Link? fromSetToNothing = setToNothing ?? Fallback;
+        Link? fromSet = set ?? Fallback;
+
+        Assert.Same(Fallback, fromNotSet);
+        Assert.Null(fromSetToNothing);
+        Assert.Equal("Override", fromSet!.Name);
     }
 
     [Fact]
-    public void Some_KeepsAnEmptyValueAsSet()
+    public void ConvertsImplicitly_WithNotSetAsDefault()
     {
-        Optional<string> empty = Optional<string>.Some(string.Empty);
+        Optional<DateTime>? notSet = null;
+        DateTime fromNotSet = notSet;
+        DateTime fromSet = new Optional<DateTime>(new DateTime(2026, 12, 10));
+        string? fromSetToNothing = new Optional<string>(null);
 
-        Assert.True(empty.HasValue);
-        Assert.Equal(string.Empty, empty.Value);
+        Assert.Equal(default, fromNotSet);
+        Assert.Equal(new DateTime(2026, 12, 10), fromSet);
+        Assert.Null(fromSetToNothing);
     }
 
     [Fact]
-    public void GetValueOrDefault_UsesTheFallbackOnlyWhenNotSet()
+    public void Equality_ComparesValues()
     {
-        Assert.Equal("fallback", Optional<string>.None.GetValueOrDefault("fallback"));
-        Assert.Equal(string.Empty, Optional<string>.Some(string.Empty).GetValueOrDefault("fallback"));
-        Assert.False(Optional<bool>.Some(false).GetValueOrDefault(true));
-        Assert.True(Optional<bool>.None.GetValueOrDefault(true));
-        Assert.Equal(0, Optional<int>.None.GetValueOrDefault());
+        Assert.Equal(new Optional<string>("a"), new Optional<string>("a"));
+        Assert.NotEqual(new Optional<string>("a"), new Optional<string>("b"));
+        Assert.Equal(new Optional<string>(null), new Optional<string>(null));
+        Assert.NotEqual(new Optional<string>(null), new Optional<string>(""));
+        Assert.True(new Optional<int>(1) == new Optional<int>(1));
+        Assert.True(new Optional<int>(1) != new Optional<int>(2));
+        Assert.Equal(new Optional<string>("a").GetHashCode(), new Optional<string>("a").GetHashCode());
     }
 
     [Fact]
-    public void TryGetValue_ReportsWhetherItsSet()
+    public void Equality_TellsSetToNothingFromNotSet()
     {
-        Assert.True(Optional<int>.Some(0).TryGetValue(out int zero));
-        Assert.Equal(0, zero);
-        Assert.False(Optional<int>.None.TryGetValue(out _));
+        Optional<string>? notSet = null;
+
+        Assert.False(new Optional<string>(null) == notSet);
+        Assert.True(new Optional<string>(null) != notSet);
+        Assert.False(new Optional<string>(null).Equals(notSet));
+        Assert.True(notSet == null);
     }
 
     [Fact]
-    public void TryGetValue_IsTrueForAValueSetToNull()
+    public void ToString_WritesTheValue()
     {
-        Assert.True(Optional<string?>.Some(null).TryGetValue(out string? value));
-        Assert.Null(value);
-    }
-
-    [Fact]
-    public void GetValueOrDefault_KeepsAValueSetToNull()
-    {
-        Assert.Null(Optional<string?>.Some(null).GetValueOrDefault("fallback"));
-    }
-
-    [Fact]
-    public void Constructor_IgnoresTheValueWhenNotSet()
-    {
-        Optional<int> notSet = new(false, 7);
-
-        Assert.False(notSet.HasValue);
-        Assert.Equal(0, notSet.Value);
-        Assert.Equal(0, (int)notSet);
-        Assert.Equal(Optional<int>.None.GetHashCode(), notSet.GetHashCode());
-    }
-
-    [Fact]
-    public void Map_TransformsOnlyASetValue()
-    {
-        Assert.Equal(Optional<int>.Some(5), Optional<string>.Some("hello").Map(s => s.Length));
-        Assert.Equal(Optional<int>.None, Optional<string>.None.Map(s => s.Length));
-    }
-
-    [Fact]
-    public void Map_CallsTheMapWithNullForAValueSetToNull()
-    {
-        string? seen = "not called";
-
-        Optional<int> mapped = Optional<string?>.Some(null).Map(s =>
-        {
-            seen = s;
-            return s?.Length ?? -1;
-        });
-
-        Assert.Null(seen);
-        Assert.Equal(Optional<int>.Some(-1), mapped);
-    }
-
-    [Fact]
-    public void ToString_IsTheValueOrNothing()
-    {
-        Assert.Equal("42", Optional<int>.Some(42).ToString());
-        Assert.Equal("False", Optional<bool>.Some(false).ToString());
-        Assert.Equal(string.Empty, Optional<int>.None.ToString());
-        Assert.Equal(string.Empty, Optional<string?>.Some(null).ToString());
-    }
-
-    [Fact]
-    public void Equality_ComparesHasValueAndValue()
-    {
-        Assert.Equal(Optional<string>.Some("a"), Optional<string>.Some("a"));
-        Assert.NotEqual(Optional<string>.Some("a"), Optional<string>.Some("b"));
-        Assert.NotEqual(Optional<string?>.Some(null), Optional<string?>.None);
-        Assert.True(Optional<int>.None == new Optional<int>(false, 7));
-    }
-
-    [Fact]
-    public void ExplicitConversion_GivesTheValue()
-    {
-        Assert.Equal("a", (string?)Optional<string>.Some("a"));
-        Assert.Null((string?)Optional<string>.None);
+        Assert.Equal("hello", new Optional<string>("hello").ToString());
+        Assert.Equal("42", new Optional<int>(42).ToString());
+        Assert.Equal(string.Empty, new Optional<string>(null).ToString());
     }
 }
