@@ -406,6 +406,55 @@ public class OptionalityDataValueEditorTests
     }
 
     [Fact]
+    public void ToEditor_WithoutAWrappedDataType_AndNothingStored_GivesAnEmptyEnvelope()
+    {
+        var editor = CreateEditor();
+        Guid unconfiguredKey = Guid.NewGuid();
+        IDataType unconfigured = Substitute.For<IDataType>();
+        unconfigured.Key.Returns(unconfiguredKey);
+        unconfigured.ConfigurationObject.Returns(new OptionalityConfiguration());
+        _dataTypeService.GetAsync(unconfiguredKey).Returns(unconfigured);
+        var property = new Property(new PropertyType(_shortStringHelper, unconfigured, "optional") { DataTypeKey = unconfiguredKey });
+
+        var value = Assert.IsType<Dictionary<string, object?>>(editor.ToEditor(property));
+
+        Assert.Equal(false, value["hasValue"]);
+        Assert.True(value.ContainsKey("value"));
+        Assert.Null(value["value"]);
+    }
+
+    [Fact]
+    public async Task StoredDecimals_ReachADecimalValuedWrappedEditorWithoutLosingPrecision()
+    {
+        var editor = CreateEditor(ValueTypes.Decimal);
+        IDataType innerDataType = (await _dataTypeService.GetAsync(InnerKey))!;
+        innerDataType.DatabaseType.Returns(ValueStorageType.Decimal);
+        string stored = $$"""{"hasValue":true,"value":12345678901234.5678,"dataType":"{{InnerKey}}"}""";
+        Property property = await StoredPropertyAsync(stored, OuterKey);
+
+        editor.ToEditor(property);
+        editor.FromEditor(EditorValue(true, JsonValue.Create(1m)), stored);
+
+        Assert.Equal(12345678901234.5678m, Assert.IsType<decimal>(_inner.LastStoredValueForEditor));
+        Assert.Equal(12345678901234.5678m, Assert.IsType<decimal>(_inner.LastCurrentValue));
+    }
+
+    [Theory]
+    [InlineData("42", typeof(int))]
+    [InlineData("5000000000", typeof(long))]
+    [InlineData("1.5", typeof(decimal))]
+    [InlineData("1e30", typeof(double))]
+    [InlineData("\"text\"", typeof(string))]
+    public void StoredScalars_ReachTheWrappedEditorAsPreciselyAsTheyWereStored(string json, Type expected)
+    {
+        var editor = CreateEditor();
+
+        editor.FromEditor(EditorValue(true, PickedKey.ToString()), $$"""{"hasValue":true,"value":{{json}}}""");
+
+        Assert.IsType(expected, _inner.LastCurrentValue);
+    }
+
+    [Fact]
     public void GetAutomaticRelationTypesAliases_ComeFromTheWrappedEditor_WhenTheConfigurationIsKnown()
     {
         var editor = CreateEditor();

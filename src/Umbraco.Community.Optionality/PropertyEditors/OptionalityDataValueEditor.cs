@@ -83,7 +83,7 @@ public class OptionalityDataValueEditor : DataValueEditor, IDataValueReference, 
         };
         object? stored = inner.Editor.FromEditor(innerEditorValue, ReadStored(currentValue).Value);
 
-        return Json.Serialize(envelope with { Value = inner.Editor.ValueType == ValueTypes.Json ? AsJson(stored) : stored, DataType = inner.DataType.Key });
+        return Json.Serialize(envelope with { Value = inner.Editor.ValueType.InvariantEquals(ValueTypes.Json) ? AsJson(stored) : stored, DataType = inner.DataType.Key });
     }
 
     public override object? ToEditor(IProperty property, string? culture = null, string? segment = null)
@@ -180,8 +180,39 @@ public class OptionalityDataValueEditor : DataValueEditor, IDataValueReference, 
     /// the switch to Optionality, so it's the inner value itself.</summary>
     internal static (bool HasValue, object? Value) ReadStored(object? stored) =>
         Read<JsonNode>(stored) is { } envelope
-            ? (envelope.HasValue, envelope.Value is JsonValue scalar ? Json.Deserialize<object>(scalar.ToJsonString()) : envelope.Value?.ToJsonString())
+            ? (envelope.HasValue, envelope.Value is JsonValue scalar ? ReadScalar(scalar) : envelope.Value?.ToJsonString())
             : (IsSet(stored), stored);
+
+    /// <summary>A stored scalar. Numbers are read as precisely as they were stored (int, long, then
+    /// decimal, so a decimal with more than 15 significant digits isn't rounded through a double), and
+    /// only as a double when they don't fit a decimal.</summary>
+    private static object? ReadScalar(JsonValue scalar)
+    {
+        if (scalar.GetValueKind() == JsonValueKind.Number)
+        {
+            if (scalar.TryGetValue(out int intValue))
+            {
+                return intValue;
+            }
+
+            if (scalar.TryGetValue(out long longValue))
+            {
+                return longValue;
+            }
+
+            if (scalar.TryGetValue(out decimal decimalValue))
+            {
+                return decimalValue;
+            }
+
+            if (scalar.TryGetValue(out double doubleValue))
+            {
+                return doubleValue;
+            }
+        }
+
+        return Json.Deserialize<object>(scalar.ToJsonString());
+    }
 
     /// <summary>Whether a value saved without Optionality counts as set: anything but null or empty text.</summary>
     private static bool IsSet(object? value) => value switch
