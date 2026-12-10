@@ -1,4 +1,3 @@
-using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -14,7 +13,6 @@ public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryAp
 {
     private readonly IDataTypeService _dataTypeService;
     private readonly IPublishedContentTypeFactory _contentTypeFactory;
-    private readonly PropertyValueConverterCollection _converters;
     private readonly ILogger<OptionalityValueConverter> _logger;
 
     // Keyed by the outer published property type, not its Data Type id: several properties can share
@@ -27,34 +25,26 @@ public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryAp
     public OptionalityValueConverter(
         IDataTypeService dataTypeService,
         IPublishedContentTypeFactory contentTypeFactory,
-        PropertyValueConverterCollection converters,
         ILogger<OptionalityValueConverter> logger)
     {
         _dataTypeService = dataTypeService;
         _contentTypeFactory = contentTypeFactory;
-        _converters = converters;
         _logger = logger;
     }
 
     public override bool IsConverter(IPublishedPropertyType propertyType) =>
         propertyType.EditorAlias == Constants.PropertyEditors.OptionalityAlias;
 
-    public override Type GetPropertyValueType(IPublishedPropertyType propertyType)
-    {
-        var (inner, innerConverter) = ResolveInner(propertyType);
-        var innerType = inner is not null && innerConverter is not null
-            ? innerConverter.GetPropertyValueType(inner)
-            : typeof(object);
-        return typeof(Optional<>).MakeGenericType(innerType);
-    }
+    // The wrapped Data Type is read through an inner published property type, made by Umbraco's own
+    // factory as if the property used the wrapped Data Type directly. Its value type, cache level and
+    // conversions are the wrapped Data Type's, with Umbraco's own choice of converter (e.g. a specific
+    // converter wins over a [DefaultPropertyValueConverter]), so Optionality never picks one itself.
 
-    public override PropertyCacheLevel GetPropertyCacheLevel(IPublishedPropertyType propertyType)
-    {
-        var (inner, innerConverter) = ResolveInner(propertyType);
-        return inner is not null && innerConverter is not null
-            ? innerConverter.GetPropertyCacheLevel(inner)
-            : PropertyCacheLevel.Element;
-    }
+    public override Type GetPropertyValueType(IPublishedPropertyType propertyType) =>
+        typeof(Optional<>).MakeGenericType(ResolveInner(propertyType)?.ModelClrType ?? typeof(object));
+
+    public override PropertyCacheLevel GetPropertyCacheLevel(IPublishedPropertyType propertyType) =>
+        ResolveInner(propertyType)?.CacheLevel ?? PropertyCacheLevel.Element;
 
     public override object? ConvertSourceToIntermediate(IPublishedElement owner, IPublishedPropertyType propertyType, object? source, bool preview)
     {
@@ -70,23 +60,20 @@ public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryAp
         object? inter,
         bool preview)
     {
-        var (inner, innerConverter) = ResolveInner(propertyType);
-        var innerType = inner is not null && innerConverter is not null
-            ? innerConverter.GetPropertyValueType(inner)
-            : typeof(object);
+        IPublishedPropertyType? inner = ResolveInner(propertyType);
+        var innerType = inner?.ModelClrType ?? typeof(object);
         var optionalType = typeof(Optional<>).MakeGenericType(innerType);
 
         var envelope = inter as OptionalityEnvelope;
-        if (envelope is null || !envelope.HasValue || inner is null || innerConverter is null)
+        if (envelope is null || !envelope.HasValue || inner is null)
         {
             return Activator.CreateInstance(optionalType, false, GetDefault(innerType));
         }
 
         try
         {
-            var rawInnerSource = envelope.Value;
-            var innerInter = innerConverter.ConvertSourceToIntermediate(owner, inner, rawInnerSource, preview);
-            var result = innerConverter.ConvertIntermediateToObject(owner, inner, referenceCacheLevel, innerInter, preview);
+            var innerInter = inner.ConvertSourceToInter(owner, envelope.Value, preview);
+            var result = inner.ConvertInterToObject(owner, referenceCacheLevel, innerInter, preview);
             return Activator.CreateInstance(optionalType, true, result ?? GetDefault(innerType));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -108,10 +95,10 @@ public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryAp
     // type, so Umbraco's choice of converter, and expansion of pickers and blocks, apply as usual.
 
     public PropertyCacheLevel GetDeliveryApiPropertyCacheLevel(IPublishedPropertyType propertyType) =>
-        ResolveInner(propertyType).Inner?.DeliveryApiCacheLevel ?? PropertyCacheLevel.Element;
+        ResolveInner(propertyType)?.DeliveryApiCacheLevel ?? PropertyCacheLevel.Element;
 
     public PropertyCacheLevel GetDeliveryApiPropertyCacheLevelForExpansion(IPublishedPropertyType propertyType) =>
-        ResolveInner(propertyType).Inner?.DeliveryApiCacheLevelForExpansion ?? PropertyCacheLevel.Element;
+        ResolveInner(propertyType)?.DeliveryApiCacheLevelForExpansion ?? PropertyCacheLevel.Element;
 
     public Type GetDeliveryApiPropertyValueType(IPublishedPropertyType propertyType) => typeof(OptionalityDeliveryApiValue);
 
@@ -129,7 +116,7 @@ public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryAp
             return new OptionalityDeliveryApiValue(false, null);
         }
 
-        var (inner, _) = ResolveInner(propertyType);
+        IPublishedPropertyType? inner = ResolveInner(propertyType);
         if (inner is null)
         {
             return new OptionalityDeliveryApiValue(true, null);
@@ -152,40 +139,29 @@ public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryAp
         }
     }
 
-    private (IPublishedPropertyType? Inner, IPropertyValueConverter? Converter) ResolveInner(IPublishedPropertyType propertyType)
-    {
-        var resolution = _innerCache.GetValue(propertyType, p => new InnerResolution(ResolveInnerUncached(p)));
-        return (resolution.Inner, resolution.Converter);
-    }
+    /// <summary>The wrapped Data Type's published property type for this property, or null when there's no wrapped Data Type.</summary>
+    private IPublishedPropertyType? ResolveInner(IPublishedPropertyType propertyType) =>
+        _innerCache.GetValue(propertyType, p => new InnerResolution(ResolveInnerUncached(p))).Inner;
 
-    private (IPublishedPropertyType? Inner, IPropertyValueConverter? Converter) ResolveInnerUncached(IPublishedPropertyType propertyType)
+    private IPublishedPropertyType? ResolveInnerUncached(IPublishedPropertyType propertyType)
     {
         if (propertyType.ContentType is null ||
             propertyType.DataType.ConfigurationObject is not OptionalityConfiguration config ||
             config.InnerDataTypeKey is not Guid key)
         {
-            return (null, null);
+            return null;
         }
 
         var dataType = _dataTypeService.GetAsync(key).GetAwaiter().GetResult();
-        if (dataType is null)
-        {
-            return (null, null);
-        }
-
-        var inner = _contentTypeFactory.CreatePropertyType(propertyType.ContentType, propertyType.Alias, dataType.Id, propertyType.Variations);
-        var converter = _converters.FirstOrDefault(c => c.IsConverter(inner));
-        return (inner, converter);
+        return dataType is null
+            ? null
+            : _contentTypeFactory.CreatePropertyType(propertyType.ContentType, propertyType.Alias, dataType.Id, propertyType.Variations);
     }
 
     private static object? GetDefault(Type type) => type.IsValueType ? Activator.CreateInstance(type) : null;
 
-    private sealed class InnerResolution((IPublishedPropertyType? Inner, IPropertyValueConverter? Converter) resolved)
-    {
-        public IPublishedPropertyType? Inner { get; } = resolved.Inner;
-
-        public IPropertyValueConverter? Converter { get; } = resolved.Converter;
-    }
+    // A class, as ConditionalWeakTable needs one, and null (no wrapped Data Type) is cached too.
+    private sealed record InnerResolution(IPublishedPropertyType? Inner);
 
     /// <summary>A stored value: whether it's set, and the wrapped editor's value in its stored form.</summary>
     private sealed record OptionalityEnvelope(bool HasValue, object? Value);

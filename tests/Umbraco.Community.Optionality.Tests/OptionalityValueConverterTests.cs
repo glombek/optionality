@@ -11,7 +11,7 @@ namespace Umbraco.Community.Optionality.Tests;
 
 public class OptionalityValueConverterTests
 {
-    private const string InnerEditorAlias = "Test.Inner";
+    private const string InnerEditorAlias = InnerPropertyTypes.InnerEditorAlias;
     private static readonly Guid InnerKey = Guid.NewGuid();
     private const int InnerId = 20;
 
@@ -51,9 +51,6 @@ public class OptionalityValueConverterTests
 
     private (OptionalityValueConverter Converter, IPublishedPropertyType Outer) Create(bool innerExists = true)
     {
-        var innerType = Substitute.For<IPublishedPropertyType>();
-        innerType.EditorAlias.Returns(InnerEditorAlias);
-
         IDataType? innerDataType = null;
         if (innerExists)
         {
@@ -65,7 +62,7 @@ public class OptionalityValueConverterTests
         _dataTypeService.GetAsync(InnerKey).Returns(innerDataType);
 
         var contentType = Substitute.For<IPublishedContentType>();
-        _contentTypeFactory.CreatePropertyType(contentType, "prop", InnerId, ContentVariation.Nothing).Returns(innerType);
+        InnerPropertyTypes.Setup(_contentTypeFactory, InnerId, _innerConverter);
 
         var outer = Substitute.For<IPublishedPropertyType>();
         outer.EditorAlias.Returns(Constants.PropertyEditors.OptionalityAlias);
@@ -78,8 +75,7 @@ public class OptionalityValueConverterTests
             "Umbraco.Community.Optionality.PropertyEditorUi",
             new Lazy<object?>(() => new OptionalityConfiguration { InnerDataTypeKey = InnerKey })));
 
-        var converters = new PropertyValueConverterCollection(() => [_innerConverter]);
-        return (new OptionalityValueConverter(_dataTypeService, _contentTypeFactory, converters, NullLogger<OptionalityValueConverter>.Instance), outer);
+        return (new OptionalityValueConverter(_dataTypeService, _contentTypeFactory, NullLogger<OptionalityValueConverter>.Instance), outer);
     }
 
     private object? Convert(string? source, bool innerExists = true)

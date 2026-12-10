@@ -12,7 +12,6 @@ namespace Umbraco.Community.Optionality.Tests;
 /// <summary>Several properties can share one Optionality Data Type, each with its own variations.</summary>
 public class OptionalityValueConverterVariantTests
 {
-    private const string InnerEditorAlias = "Test.Inner";
     private const int InnerId = 20;
     private static readonly Guid InnerKey = Guid.NewGuid();
 
@@ -32,20 +31,9 @@ public class OptionalityValueConverterVariantTests
         innerDataType.Key.Returns(InnerKey);
         _dataTypeService.GetAsync(InnerKey).Returns(innerDataType);
 
-        // The inner property type mirrors whatever it's created with, like Umbraco's factory.
-        _contentTypeFactory
-            .CreatePropertyType(Arg.Any<IPublishedContentType>(), Arg.Any<string>(), InnerId, Arg.Any<ContentVariation>())
-            .Returns(call =>
-            {
-                IPublishedPropertyType inner = Substitute.For<IPublishedPropertyType>();
-                inner.EditorAlias.Returns(InnerEditorAlias);
-                inner.ContentType.Returns(call.ArgAt<IPublishedContentType>(0));
-                inner.Alias.Returns(call.ArgAt<string>(1));
-                inner.Variations.Returns(call.ArgAt<ContentVariation>(3));
-                return inner;
-            });
+        InnerPropertyTypes.Setup(_contentTypeFactory, InnerId, _innerConverter);
 
-        _innerConverter.IsConverter(Arg.Is<IPublishedPropertyType>(p => p.EditorAlias == InnerEditorAlias)).Returns(true);
+        _innerConverter.IsConverter(Arg.Is<IPublishedPropertyType>(p => p.EditorAlias == InnerPropertyTypes.InnerEditorAlias)).Returns(true);
         _innerConverter.GetPropertyValueType(Arg.Any<IPublishedPropertyType>()).Returns(typeof(string));
         _innerConverter.ConvertSourceToIntermediate(Arg.Any<IPublishedElement>(), Arg.Any<IPublishedPropertyType>(), Arg.Any<object?>(), Arg.Any<bool>())
             .Returns(call => call.ArgAt<object?>(2));
@@ -70,7 +58,6 @@ public class OptionalityValueConverterVariantTests
         var converter = new OptionalityValueConverter(
             _dataTypeService,
             _contentTypeFactory,
-            new PropertyValueConverterCollection(() => [_innerConverter]),
             NullLogger<OptionalityValueConverter>.Instance);
         IPublishedContentType variantPage = Substitute.For<IPublishedContentType>();
         IPublishedContentType otherPage = Substitute.For<IPublishedContentType>();
@@ -96,7 +83,6 @@ public class OptionalityValueConverterVariantTests
         var converter = new OptionalityValueConverter(
             _dataTypeService,
             _contentTypeFactory,
-            new PropertyValueConverterCollection(() => [_innerConverter]),
             NullLogger<OptionalityValueConverter>.Instance);
         IPublishedPropertyType outer = Outer(Substitute.For<IPublishedContentType>(), "prop", ContentVariation.Culture);
 

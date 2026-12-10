@@ -12,7 +12,6 @@ namespace Umbraco.Community.Optionality.Tests;
 /// <summary>Values saved before a property was switched to Optionality, read on the front end.</summary>
 public class OptionalityValueConverterLegacyTests
 {
-    private const string InnerEditorAlias = "Test.Inner";
     private const int InnerId = 20;
     private static readonly Guid InnerKey = Guid.NewGuid();
 
@@ -29,12 +28,8 @@ public class OptionalityValueConverterLegacyTests
         innerDataType.Key.Returns(InnerKey);
         dataTypeService.GetAsync(InnerKey).Returns(innerDataType);
 
-        IPublishedPropertyType inner = Substitute.For<IPublishedPropertyType>();
-        inner.EditorAlias.Returns(InnerEditorAlias);
         IPublishedContentTypeFactory contentTypeFactory = Substitute.For<IPublishedContentTypeFactory>();
-        contentTypeFactory
-            .CreatePropertyType(Arg.Any<IPublishedContentType>(), Arg.Any<string>(), InnerId, Arg.Any<ContentVariation>())
-            .Returns(inner);
+        InnerPropertyTypes.Setup(contentTypeFactory, InnerId, _innerConverter);
 
         _outer = Substitute.For<IPublishedPropertyType>();
         _outer.EditorAlias.Returns(Constants.PropertyEditors.OptionalityAlias);
@@ -47,16 +42,15 @@ public class OptionalityValueConverterLegacyTests
             new Lazy<object?>(() => new OptionalityConfiguration { InnerDataTypeKey = InnerKey })));
 
         // Passes the source through, so the tests see exactly what the wrapped converter was given.
-        _innerConverter.IsConverter(inner).Returns(true);
-        _innerConverter.ConvertSourceToIntermediate(_owner, inner, Arg.Any<object?>(), Arg.Any<bool>())
+        _innerConverter.IsConverter(Arg.Any<IPublishedPropertyType>()).Returns(true);
+        _innerConverter.ConvertSourceToIntermediate(_owner, Arg.Any<IPublishedPropertyType>(), Arg.Any<object?>(), Arg.Any<bool>())
             .Returns(call => call.ArgAt<object?>(2));
-        _innerConverter.ConvertIntermediateToObject(_owner, inner, Arg.Any<PropertyCacheLevel>(), Arg.Any<object?>(), Arg.Any<bool>())
+        _innerConverter.ConvertIntermediateToObject(_owner, Arg.Any<IPublishedPropertyType>(), Arg.Any<PropertyCacheLevel>(), Arg.Any<object?>(), Arg.Any<bool>())
             .Returns(call => call.ArgAt<object?>(3));
 
         _converter = new OptionalityValueConverter(
             dataTypeService,
             contentTypeFactory,
-            new PropertyValueConverterCollection(() => [_innerConverter]),
             NullLogger<OptionalityValueConverter>.Instance);
     }
 
