@@ -152,6 +152,8 @@ dotnet run
 
 A second page, **Variant demo**, adds a Danish language and culture-variant Optionality properties. Its page shows each property's value per culture.
 
+A **Guides** section shows how a real site might use Optionality: a heading override, a meta description, a "hide from search engines" setting, a featured page and calls to action that each page inherits from the nearest ancestor that sets them (or turns off by setting them to nothing), a number of related pages where 0 means none, and a "content checked" yes/no that can also be "not reviewed yet". Each page shows how its values were worked out.
+
 The schema and sample content come from `DemoSite/DemoSiteSeeder.cs`, which only creates what's missing, so backoffice changes survive restarts.
 
 The pages use Models Builder models, in `SourceCodeAuto` mode: they're written to `src/Umbraco.Community.Optionality.Demo/umbraco/models` when a Document Type changes, and committed, so rebuild after changing the schema.

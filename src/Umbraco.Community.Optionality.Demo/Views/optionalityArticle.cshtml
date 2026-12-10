@@ -1,0 +1,265 @@
+@using Umbraco.Cms.Core.Models
+@using Umbraco.Community.Optionality.PropertyEditors
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage<OptionalityArticle>
+@{
+    Layout = null;
+
+    // Not set (null) inherits from the nearest ancestor that sets it. A value that's set stops the
+    // search, even when it's set to nothing, which is how a page turns off something it would inherit.
+    (T? Value, OptionalityArticle? From) Inherit<T>(Func<OptionalityArticle, T?> property) where T : class
+    {
+        foreach (OptionalityArticle article in Model.AncestorsOrSelf<OptionalityArticle>())
+        {
+            if (property(article) is { } value)
+            {
+                return (value, article);
+            }
+        }
+
+        return (null, null);
+    }
+
+    (T? Value, OptionalityArticle? From) InheritValue<T>(Func<OptionalityArticle, T?> property) where T : struct
+    {
+        foreach (OptionalityArticle article in Model.AncestorsOrSelf<OptionalityArticle>())
+        {
+            if (property(article) is { } value)
+            {
+                return (value, article);
+            }
+        }
+
+        return (null, null);
+    }
+
+    // An override of the page name: an empty heading is still the editor's choice.
+    string heading = Model.HeadingOverride ?? Model.Name;
+
+    // Inherited text, where "" means "no description", rather than "use the parent's".
+    (string? Value, OptionalityArticle? From) description = Inherit(p => p.MetaDescription);
+
+    // Inherited yes/no, so a page can say "no" under a section that says "yes".
+    (bool? Value, OptionalityArticle? From) hideFromSearch = InheritValue(p => p.HideFromSearch);
+
+    // A number with a default, where 0 is a real answer.
+    int relatedCount = Model.RelatedCount ?? 3;
+    OptionalityArticle[] related = Model.Parent<OptionalityArticle>()?.Children<OptionalityArticle>()?
+        .Where(article => article.Id != Model.Id)
+        .Take(relatedCount)
+        .ToArray() ?? [];
+
+    // A single picker is an Optional<IPublishedContent>: null when not set, and an Optional holding null
+    // when set with nothing picked, so a page can hide a featured page it would otherwise inherit.
+    (Optional<IPublishedContent>? Value, OptionalityArticle? From) featured = Inherit(p => p.FeaturedPage);
+
+    // A list: empty when set with no links, so a page can have no calls to action.
+    (IEnumerable<Link>? Value, OptionalityArticle? From) callsToAction = Inherit(p => p.CallsToAction);
+
+    // Not overrides: facts about this page, where "not set" is a different answer from any value.
+    string contentChecked = Model.ContentChecked switch
+    {
+        true => "Checked and up to date",
+        false => "Needs checking: it may be out of date",
+        null => "Not reviewed yet",
+    };
+    string? readingTime = Model.ReadingTime switch
+    {
+        null => null,
+        0 => "Under a minute to read",
+        int minutes => $"{minutes} minute{(minutes == 1 ? "" : "s")} to read",
+    };
+
+    string Source(OptionalityArticle? from) => from is null ? "the default" : from.Id == Model.Id ? "this page" : from.Name ?? string.Empty;
+
+    string OnThisPage(object? value) => value switch
+    {
+        null => "not set",
+        "" => "set, empty",
+        Optional<IPublishedContent> { Value: null } => "set, nothing picked",
+        Optional<IPublishedContent> { Value: { } article } => $"set: {article.Name}",
+        IEnumerable<Link> links when !links.Any() => "set, no links",
+        IEnumerable<Link> links => $"set: {string.Join(", ", links.Select(l => l.Name))}",
+        bool b => $"set: {(b ? "yes" : "no")}",
+        _ => $"set: {value}",
+    };
+}
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@heading</title>
+    @if (!string.IsNullOrEmpty(description.Value))
+    {
+        <meta name="description" content="@description.Value" />
+    }
+    @if (hideFromSearch.Value == true)
+    {
+        <meta name="robots" content="noindex" />
+    }
+    <style>
+        body { font-family: system-ui, sans-serif; max-width: 60rem; margin: 2rem auto; padding: 0 1rem; color: #1b264f; }
+        table { border-collapse: collapse; width: 100%; }
+        th, td { text-align: left; padding: .5rem .75rem; border-bottom: 1px solid #e0e0e0; vertical-align: top; }
+        code { background: #f3f3f5; padding: .1rem .3rem; border-radius: 3px; font-size: .9em; }
+        section { border: 1px solid #e0e0e0; border-radius: 6px; padding: .25rem 1rem; margin: 1rem 0; }
+        .none { color: #888; font-style: italic; }
+    </style>
+</head>
+<body>
+    <p><a href="@(Model.Root()?.Url() ?? "/")">Optionality Demo</a> › @Model.Name</p>
+    <h1>@heading</h1>
+    <p>
+        <strong>@contentChecked</strong>
+        @if (readingTime is not null)
+        {
+            <text> · @readingTime</text>
+        }
+    </p>
+
+    <section>
+        <h2>What a visitor gets</h2>
+        <p>
+            <strong>Meta description:</strong>
+            @if (description.Value is null)
+            {
+                <span class="none">none set anywhere</span>
+            }
+            else if (description.Value.Length == 0)
+            {
+                <span class="none">none: this page set it empty</span>
+            }
+            else
+            {
+                @description.Value
+            }
+        </p>
+        <p><strong>Search engines:</strong> @(hideFromSearch.Value == true ? "hidden (noindex)" : "shown")</p>
+
+        <h3>Featured</h3>
+        @if (featured.Value?.Value is { } featuredPage)
+        {
+            <p><a href="@featuredPage.Url()">@featuredPage.Name</a></p>
+        }
+        else
+        {
+            <p class="none">No featured page.</p>
+        }
+
+        <h3>Related pages (up to @relatedCount)</h3>
+        @if (related.Length == 0)
+        {
+            <p class="none">None.</p>
+        }
+        else
+        {
+            <ul>
+                @foreach (OptionalityArticle article in related)
+                {
+                    <li><a href="@article.Url()">@(article.HeadingOverride ?? article.Name)</a></li>
+                }
+            </ul>
+        }
+
+        <h3>Next steps</h3>
+        @if (callsToAction.Value?.Any() == true)
+        {
+            <ul>
+                @foreach (Link link in callsToAction.Value)
+                {
+                    <li><a href="@link.Url" target="@link.Target">@link.Name</a></li>
+                }
+            </ul>
+        }
+        else
+        {
+            <p class="none">None.</p>
+        }
+    </section>
+
+    <h2>How each value was worked out</h2>
+    <table>
+        <thead>
+            <tr><th>Property</th><th>On this page</th><th>Used</th><th>From</th><th>Code</th></tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td>Heading override</td>
+                <td>@OnThisPage(Model.HeadingOverride)</td>
+                <td>"@heading"</td>
+                <td>@(Model.HeadingOverride is null ? "the page name" : "this page")</td>
+                <td><code>Model.HeadingOverride ?? Model.Name</code></td>
+            </tr>
+            <tr>
+                <td>Meta description</td>
+                <td>@OnThisPage(Model.MetaDescription)</td>
+                <td>@(description.Value is null ? "none" : $"\"{description.Value}\"")</td>
+                <td>@Source(description.From)</td>
+                <td><code>Inherit(p =&gt; p.MetaDescription)</code></td>
+            </tr>
+            <tr>
+                <td>Hide from search engines</td>
+                <td>@OnThisPage(Model.HideFromSearch)</td>
+                <td>@(hideFromSearch.Value ?? false)</td>
+                <td>@Source(hideFromSearch.From)</td>
+                <td><code>InheritValue(p =&gt; p.HideFromSearch).Value ?? false</code></td>
+            </tr>
+            <tr>
+                <td>Number of related pages</td>
+                <td>@OnThisPage(Model.RelatedCount)</td>
+                <td>@relatedCount</td>
+                <td>@(Model.RelatedCount is null ? "the default" : "this page")</td>
+                <td><code>Model.RelatedCount ?? 3</code></td>
+            </tr>
+            <tr>
+                <td>Featured page</td>
+                <td>@OnThisPage(Model.FeaturedPage)</td>
+                <td>@(featured.Value?.Value?.Name ?? "none")</td>
+                <td>@Source(featured.From)</td>
+                <td><code>Inherit(p =&gt; p.FeaturedPage).Value?.Value</code></td>
+            </tr>
+            <tr>
+                <td>Calls to action</td>
+                <td>@OnThisPage(Model.CallsToAction)</td>
+                <td>@(callsToAction.Value?.Count() ?? 0) links</td>
+                <td>@Source(callsToAction.From)</td>
+                <td><code>Inherit(p =&gt; p.CallsToAction)</code></td>
+            </tr>
+            <tr>
+                <td>Content checked</td>
+                <td>@OnThisPage(Model.ContentChecked)</td>
+                <td>"@contentChecked"</td>
+                <td>@(Model.ContentChecked is null ? "not answered" : "this page")</td>
+                <td><code>Model.ContentChecked switch { true =&gt; …, false =&gt; …, null =&gt; … }</code></td>
+            </tr>
+            <tr>
+                <td>Reading time</td>
+                <td>@OnThisPage(Model.ReadingTime)</td>
+                <td>@(readingTime is null ? "not shown" : $"\"{readingTime}\"")</td>
+                <td>@(Model.ReadingTime is null ? "not set, so hidden" : "this page")</td>
+                <td><code>Model.ReadingTime switch { null =&gt; …, 0 =&gt; …, int m =&gt; … }</code></td>
+            </tr>
+        </tbody>
+    </table>
+
+    @{
+        OptionalityArticle section = Model.AncestorsOrSelf<OptionalityArticle>().Last();
+    }
+    <h2>Other examples</h2>
+    <ul>
+        @foreach (OptionalityArticle article in section.DescendantsOrSelf<OptionalityArticle>())
+        {
+            <li>
+                @if (article.Id == Model.Id)
+                {
+                    <strong>@article.Name</strong>
+                }
+                else
+                {
+                    <a href="@article.Url()">@article.Name</a>
+                }
+            </li>
+        }
+    </ul>
+</body>
+</html>

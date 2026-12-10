@@ -37,6 +37,7 @@ public class DemoSiteSeeder(
 {
     public const string DocumentTypeAlias = "optionalityDemo";
     public const string VariantDocumentTypeAlias = "optionalityVariantDemo";
+    public const string ArticleDocumentTypeAlias = "optionalityArticle";
     private const string SecondCulture = "da-DK";
     private const string BlockElementTypeAlias = "optionalityDemoBlock";
     private const string BlockListDataTypeName = "Optionality Demo Block List";
@@ -53,6 +54,19 @@ public class DemoSiteSeeder(
         ("optionalMultiUrlPicker", "Multi URL Picker", "Multi URL Picker"),
         ("optionalRichText", "Rich Text", "Richtext editor"),
         ("optionalBlockList", "Block List", BlockListDataTypeName),
+    ];
+
+    /// <summary>An article's properties: what a real site might make optional, and why.</summary>
+    private static readonly (string Alias, string Name, string InnerDataType, string Description)[] ArticleProperties =
+    [
+        ("headingOverride", "Heading override", "Textstring", "Shown instead of the page name when set."),
+        ("metaDescription", "Meta description", "Textarea", "Inherited from the nearest ancestor when not set. Set it empty for no description."),
+        ("hideFromSearch", "Hide from search engines", "True/false", "Inherited from the nearest ancestor when not set."),
+        ("relatedCount", "Number of related pages", "Numeric", "3 when not set. Set it to 0 to show none."),
+        ("featuredPage", "Featured page", "Content Picker", "Inherited from the nearest ancestor when not set. Set it with nothing picked to show none."),
+        ("callsToAction", "Calls to action", "Multi URL Picker", "Inherited from the nearest ancestor when not set. Set it with no links to show none."),
+        ("contentChecked", "Content checked", "True/false", "Yes or no once someone has checked it; not set until then."),
+        ("readingTime", "Reading time (minutes)", "Numeric", "Not shown when not set. 0 means under a minute."),
     ];
 
     private static Guid User => UmbracoConstants.Security.SuperUserKey;
@@ -77,6 +91,12 @@ public class DemoSiteSeeder(
             if (home is not null && contentService.Count(VariantDocumentTypeAlias) == 0)
             {
                 await CreateVariantPageAsync(home, variantType);
+            }
+
+            IContentType articleType = contentTypeService.Get(ArticleDocumentTypeAlias) ?? await CreateArticleSchemaAsync(documentType);
+            if (home is not null && contentService.Count(ArticleDocumentTypeAlias) == 0)
+            {
+                await CreateArticlePagesAsync(home, articleType);
             }
         }
         catch (Exception ex)
@@ -319,6 +339,98 @@ public class DemoSiteSeeder(
         contentService.Save(page);
         contentService.Publish(page, ["*"]);
         logger.LogInformation("Created the Optionality variant demo page");
+    }
+
+    /// <summary>
+    /// An article Document Type, allowed under the demo page and under itself, whose properties are
+    /// overrides of a default, or of the same property on an ancestor.
+    /// </summary>
+    private async Task<IContentType> CreateArticleSchemaAsync(IContentType parentType)
+    {
+        IDataType[] dataTypes = (await dataTypeService.GetAllAsync()).ToArray();
+        ITemplate template = await templateService.GetAsync(ArticleDocumentTypeAlias)
+            ?? await CreateTemplateAsync("Optionality Article", ArticleDocumentTypeAlias);
+        var articleType = new ContentType(shortStringHelper, UmbracoConstants.System.Root)
+        {
+            Alias = ArticleDocumentTypeAlias,
+            Name = "Optionality Article",
+            Icon = "icon-article",
+            Description = "Real-world Optionality properties: overrides, and values inherited from ancestors.",
+        };
+        foreach ((string alias, string name, string inner, string description) in ArticleProperties)
+        {
+            articleType.AddPropertyType(
+                new PropertyType(shortStringHelper, dataTypes.First(d => d.Name == $"Optional {inner}"), alias) { Name = name, Description = description },
+                "content",
+                "Content");
+        }
+
+        articleType.AllowedTemplates = [template];
+        articleType.SetDefaultTemplate(template);
+        Check(await contentTypeService.CreateAsync(articleType, User), "article Document Type");
+
+        articleType.AllowedContentTypes = [new ContentTypeSort(articleType.Key, 0, articleType.Alias)];
+        Check(await contentTypeService.UpdateAsync(articleType, User), "article Document Type");
+        IContentType parent = contentTypeService.Get(parentType.Key)!;
+        parent.AllowedContentTypes = [.. parent.AllowedContentTypes ?? [], new ContentTypeSort(articleType.Key, 1, articleType.Alias)];
+        Check(await contentTypeService.UpdateAsync(parent, User), "Document Type");
+        logger.LogInformation("Created the Optionality article Document Type");
+        return articleType;
+    }
+
+    /// <summary>
+    /// A "Guides" section that sets defaults for its articles, and articles under it that inherit,
+    /// override, or set a value to nothing.
+    /// </summary>
+    private async Task CreateArticlePagesAsync(IContent home, IContentType articleType)
+    {
+        IDataType[] dataTypes = (await dataTypeService.GetAllAsync()).ToArray();
+        Dictionary<string, Guid?> wrapped = ArticleProperties.ToDictionary(
+            p => p.Alias,
+            p => (dataTypes.First(d => d.Name == $"Optional {p.InnerDataType}").ConfigurationObject as OptionalityConfiguration)?.InnerDataTypeKey);
+
+        void Set(IContent content, string alias, object? value) => content.SetValue(alias, Envelope(true, value, wrapped[alias]));
+
+        static JsonArray Links(params (string Name, string Url)[] links) =>
+            new([.. links.Select(l => (JsonNode)new JsonObject { ["name"] = l.Name, ["url"] = l.Url, ["type"] = "external" })]);
+
+        IContent Publish(IContent content)
+        {
+            contentService.Save(content);
+            contentService.Publish(content, ["*"]);
+            return content;
+        }
+
+        IContent guides = contentService.Create("Guides", home.Id, articleType);
+        Set(guides, "metaDescription", "Guides to editing the site.");
+        Set(guides, "hideFromSearch", true);
+        Set(guides, "featuredPage", Udi.Create(UmbracoConstants.UdiEntityType.Document, home.Key).ToString());
+        Set(guides, "callsToAction", Links(("Contact the web team", "https://example.com/contact")));
+        Set(guides, "contentChecked", true);
+        Publish(guides);
+
+        // Overrides every inherited value, including with "nothing".
+        IContent writing = contentService.Create("Writing a guide", guides.Id, articleType);
+        Set(writing, "headingOverride", "How to write a guide");
+        Set(writing, "metaDescription", string.Empty);
+        Set(writing, "hideFromSearch", false);
+        Set(writing, "relatedCount", 0);
+        Set(writing, "featuredPage", null);
+        Set(writing, "callsToAction", new JsonArray());
+        Set(writing, "contentChecked", false);
+        Set(writing, "readingTime", 0);
+        Publish(writing);
+
+        // Overrides some values and inherits the rest.
+        IContent publishing = contentService.Create("Publishing a guide", guides.Id, articleType);
+        Set(publishing, "relatedCount", 1);
+        Set(publishing, "readingTime", 4);
+        Set(publishing, "callsToAction", Links(("Publishing checklist", "https://example.com/checklist"), ("Ask for a review", "https://example.com/review")));
+        Publish(publishing);
+
+        // Sets nothing, so everything comes from Guides or the defaults.
+        Publish(contentService.Create("Inheriting everything", guides.Id, articleType));
+        logger.LogInformation("Created the Optionality article pages");
     }
 
     private static string Envelope(bool hasValue, object? value, Guid? innerDataTypeKey)
