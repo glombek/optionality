@@ -73,6 +73,15 @@ public class OptionalityValueConverterLegacyTests
     }
 
     [Fact]
+    public void AStoredDecimal_ReachesTheWrappedConverterWithoutLosingPrecision()
+    {
+        const string stored = """{"hasValue":true,"value":12345678901234.5678}""";
+
+        Assert.Equal(new Optional<decimal>(true, 12345678901234.5678m), Convert(stored, typeof(decimal)));
+        _innerConverter.Received().ConvertSourceToIntermediate(_owner, Arg.Any<IPublishedPropertyType>(), 12345678901234.5678m, false);
+    }
+
+    [Fact]
     public void AnInteger_IsSet()
     {
         // A Numeric property stores an integer, not text.
