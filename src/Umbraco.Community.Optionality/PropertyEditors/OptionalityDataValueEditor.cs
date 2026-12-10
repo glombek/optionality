@@ -88,8 +88,13 @@ public class OptionalityDataValueEditor : DataValueEditor, IDataValueReference, 
         IDataType? outer = _dataTypeService.GetAsync(property.PropertyType.DataTypeKey).GetAwaiter().GetResult();
         if (InnerFor(outer?.ConfigurationObject) is not { } inner)
         {
-            // No wrapped editor to ask, so send what's stored.
-            return base.ToEditor(property, culture, segment);
+            // No wrapped editor to ask, so send what's stored, or an empty envelope if nothing is
+            // (the base editor would send an empty string, which the editor can't read as one).
+            return base.ToEditor(property, culture, segment) switch
+            {
+                null or "" => EmptyEditorValue(),
+                var value => value,
+            };
         }
 
         // The inner editor reads its value from a property, so give it one holding just the inner value.
@@ -200,6 +205,12 @@ public class OptionalityDataValueEditor : DataValueEditor, IDataValueReference, 
                 : [];
     }
 
+    private static Dictionary<string, object?> EmptyEditorValue() => new()
+    {
+        ["hasValue"] = false,
+        ["value"] = null,
+    };
+
     /// <summary>The element types the wrapped editor is configured with (for a wrapped Block List or
     /// Block Grid), so Umbraco knows they're in use.</summary>
     public override IEnumerable<Guid> ConfiguredElementTypeKeys() =>
@@ -268,14 +279,45 @@ public class OptionalityDataValueEditor : DataValueEditor, IDataValueReference, 
     /// text for objects and arrays, otherwise a scalar.</summary>
     internal static (bool HasValue, object? Value) ReadStored(object? stored) =>
         Read<JsonNode>(stored) is { } envelope
-            ? (envelope.HasValue, envelope.Value is JsonValue scalar ? Json.Deserialize<object>(scalar.ToJsonString()) : envelope.Value?.ToJsonString())
+            ? (envelope.HasValue, envelope.Value is JsonValue scalar ? ReadScalar(scalar) : envelope.Value?.ToJsonString())
             : (false, null);
+
+    /// <summary>A stored scalar. Numbers are read as precisely as they were stored (int, long, then
+    /// decimal, so a decimal with more than 15 significant digits isn't rounded through a double), and
+    /// only as a double when they don't fit a decimal.</summary>
+    private static object? ReadScalar(JsonValue scalar)
+    {
+        if (scalar.GetValueKind() == JsonValueKind.Number)
+        {
+            if (scalar.TryGetValue(out int intValue))
+            {
+                return intValue;
+            }
+
+            if (scalar.TryGetValue(out long longValue))
+            {
+                return longValue;
+            }
+
+            if (scalar.TryGetValue(out decimal decimalValue))
+            {
+                return decimalValue;
+            }
+
+            if (scalar.TryGetValue(out double doubleValue))
+            {
+                return doubleValue;
+            }
+        }
+
+        return Json.Deserialize<object>(scalar.ToJsonString());
+    }
 
     /// <summary>JSON-valued editors store JSON text; keeping it as JSON in the envelope (rather than a
     /// string of JSON) keeps the stored value readable and is what <see cref="OptionalityValueConverter"/> expects.</summary>
     private static object? AsJson(object? stored, IDataValueEditor editor)
     {
-        if (stored is string text && editor.ValueType == ValueTypes.Json && text.DetectIsJson())
+        if (stored is string text && editor.ValueType.InvariantEquals(ValueTypes.Json) && text.DetectIsJson())
         {
             try
             {
