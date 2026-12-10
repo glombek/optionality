@@ -16,3 +16,23 @@ dotnet run
 - To start again, stop the site and delete `src/Umbraco.Community.Optionality.Demo/umbraco/Data/Umbraco.sqlite.db*`.
 
 The schema and sample content come from `DemoSite/DemoSiteSeeder.cs`, which only creates what's missing, so backoffice changes survive restarts.
+
+## Using `Optional<T>` in Razor
+
+An Optionality property returns `Optional<T>`, where `T` is whatever the wrapped Data Type returns, e.g. `Optional<string>` for a Textstring or `Optional<IPublishedContent>` for a Content Picker. Models Builder generates these types for you.
+
+```cshtml
+@* An override: a set value wins, even if it's empty; otherwise fall back. *@
+<h1>@(Model.TitleOverride.HasValue ? Model.TitleOverride.Value : Model.Name)</h1>
+<h1>@Model.TitleOverride.GetValueOrDefault(Model.Name)</h1>
+
+@if (Model.IsFeatured.TryGetValue(out bool featured)) { … }   @* answered yes or no, rather than left unset *@
+
+@Model.Subtitle                                                 @* writes nothing when not set *@
+@(Model.Price.Map(p => p.ToString("C")))                       @* transforms a set value, keeping "not set" *@
+
+@* Without Models Builder *@
+@(Model.Value<Optional<string>>("titleOverride").GetValueOrDefault(Model.Name))
+```
+
+Converting an `Optional<T>` to `T` has to be done explicitly (`(string?)Model.TitleOverride`), so "not set" can't silently turn into a default value.
