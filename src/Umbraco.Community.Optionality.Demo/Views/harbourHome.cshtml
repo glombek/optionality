@@ -1,0 +1,6 @@
+﻿@using Umbraco.Community.Optionality.Demo.DemoSite
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage<HarbourHome>
+@{
+    Layout = null;
+}
+@await Html.PartialAsync("harbour/layout", new HarbourLayout(Model, Model, Model.Name + Model.TitleSuffix, Model.Banner, Model.HeaderButton, Model.DeliveryCharge, Model.BodyText, []))

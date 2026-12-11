@@ -141,9 +141,9 @@
     {
         <p><a href="@child.Url()">@child.Name</a>: culture-variant properties.</p>
     }
-    @foreach (OptionalityArticle child in Model.Children<OptionalityArticle>() ?? [])
+    @foreach (HarbourHome child in Model.Children<HarbourHome>() ?? [])
     {
-        <p><a href="@child.Url()">@child.Name</a>: real-world examples, such as overrides, values inherited from ancestors, and yes/no/not answered.</p>
+        <p><a href="@child.Url()">@child.Name</a>: an example site whose pages override its settings, some with an empty value.</p>
     }
 </body>
 </html>

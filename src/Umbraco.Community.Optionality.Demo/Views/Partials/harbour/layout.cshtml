@@ -1,0 +1,105 @@
+@using Umbraco.Community.Optionality.Demo.DemoSite
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage<HarbourLayout>
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@Model.Title</title>
+    <style>
+        body { font-family: system-ui, sans-serif; margin: 0; color: #2b2118; background: #fbf8f4; }
+        .wrap { max-width: 56rem; margin: 0 auto; padding: 0 1rem; }
+        header { background: #2b2118; color: #fff; }
+        header .wrap { display: flex; align-items: center; gap: 1.5rem; padding-block: 1rem; }
+        header a { color: #fff; text-decoration: none; }
+        .brand { font-weight: 700; font-size: 1.2rem; }
+        nav { display: flex; gap: 1rem; flex: 1; }
+        nav a[aria-current] { text-decoration: underline; }
+        .button { background: #d97b29; padding: .5rem 1rem; border-radius: 999px; font-weight: 600; }
+        .banner { background: #f3d9b1; text-align: center; }
+        .banner p { margin: 0; padding: .6rem 1rem; }
+        main { padding-block: 1.5rem; }
+        .delivery { font-weight: 600; }
+        aside { border: 1px dashed #b9a48c; border-radius: 8px; padding: 0 1rem 1rem; margin-block: 1.5rem; background: #fff; }
+        table { border-collapse: collapse; width: 100%; }
+        th, td { text-align: left; padding: .4rem .6rem; border-bottom: 1px solid #eee3d6; vertical-align: top; }
+        .unset { color: #8a7a68; font-style: italic; }
+        footer { color: #8a7a68; font-size: .9rem; padding-block: 2rem; }
+    </style>
+</head>
+<body>
+    <header>
+        <div class="wrap">
+            <a class="brand" href="@Model.Site.Url()">@Model.Site.Name</a>
+            <nav>
+                @foreach (IPublishedContent item in Model.Site.Children())
+                {
+                    if (item.Id == Model.Page.Id)
+                    {
+                        <a href="@item.Url()" aria-current="page">@item.Name</a>
+                    }
+                    else
+                    {
+                        <a href="@item.Url()">@item.Name</a>
+                    }
+                }
+            </nav>
+            @if (Model.HeaderButton is { } button)
+            {
+                <a class="button" href="@button.Url" target="@button.Target">@button.Name</a>
+            }
+        </div>
+    </header>
+    @if (!string.IsNullOrWhiteSpace(Model.Banner?.ToHtmlString()))
+    {
+        <div class="banner">@Html.Raw(Model.Banner.ToHtmlString())</div>
+    }
+    <main class="wrap">
+        <h1>@Model.Page.Name</h1>
+        @Html.Raw(Model.Body?.ToHtmlString())
+        <p class="delivery">@(Model.DeliveryCharge == 0 ? "Free delivery" : $"Delivery: £{Model.DeliveryCharge}")</p>
+
+        @if (Model.Overrides.Count > 0)
+        {
+            <aside>
+                <h2>How this page uses Optionality</h2>
+                <p>
+                    The site's settings are on the home page. Each page can override them, and an override that's set
+                    wins even when it's empty, zero or has no link. That's what turns off a banner or a button, or
+                    makes delivery free, on one page.
+                </p>
+                <table>
+                    <thead>
+                        <tr><th>Setting</th><th>Site</th><th>This page's override</th><th>Result</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (HarbourOverride row in Model.Overrides)
+                        {
+                            <tr>
+                                <td>@row.Setting</td>
+                                <td>@row.Site</td>
+                                <td class="@(row.ThisPage == "not set" ? "unset" : null)">@row.ThisPage</td>
+                                <td>@row.Result</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </aside>
+        }
+        else
+        {
+            <aside>
+                <h2>How this site uses Optionality</h2>
+                <p>
+                    This page holds the site's settings: the title suffix, the announcement banner, the header button
+                    and the delivery charge. Each page can override them with Optionality properties, and an override
+                    that's set wins even when it's empty. Visit the pages above to see each one.
+                </p>
+            </aside>
+        }
+    </main>
+    <footer class="wrap">
+        An example site for Optionality. <a href="@(Model.Site.Parent()?.Url() ?? "/")">Back to the Optionality demo</a>
+    </footer>
+</body>
+</html>

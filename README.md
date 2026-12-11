@@ -152,7 +152,7 @@ dotnet run
 
 A second page, **Variant demo**, adds a Danish language and culture-variant Optionality properties. Its page shows each property's value per culture.
 
-A **Guides** section shows how a real site might use Optionality: a heading override, a meta description, a "hide from search engines" setting, a featured page and calls to action that each page inherits from the nearest ancestor that sets them (or turns off by setting them to nothing), a number of related pages where 0 means none, and a "content checked" yes/no that can also be "not reviewed yet". Each page shows how its values were worked out.
+**Harbour Coffee** is a small example site. Its home page holds the site's settings (a title suffix, an announcement banner, a header button and a delivery charge), and each page can override them with Optionality properties. The overrides that need Optionality are the empty ones: the order page turns off the banner and the header button, the subscription page makes delivery free with a charge of 0, and a campaign page drops the title suffix. Each page shows how its settings were worked out.
 
 The schema and sample content come from `DemoSite/DemoSiteSeeder.cs`, which only creates what's missing, so backoffice changes survive restarts.
 

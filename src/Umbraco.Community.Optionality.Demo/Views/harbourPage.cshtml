@@ -1,0 +1,42 @@
+﻿@using Umbraco.Cms.Core.Models
+@using Umbraco.Cms.Core.Strings
+@using Umbraco.Community.Optionality.Demo.DemoSite
+@using Umbraco.Community.Optionality.PropertyEditors
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage<HarbourPage>
+@{
+    Layout = null;
+    HarbourHome site = Model.Ancestor<HarbourHome>()!;
+
+    // Each override is null when it isn't set, so the site's setting is used. When it's set, it wins,
+    // even when it's empty: that's how a page turns off something every other page has.
+    string title = Model.Name + (Model.TitleSuffixOverride ?? site.TitleSuffix);
+    IHtmlEncodedString? banner = Model.BannerOverride ?? site.Banner;
+    Link? headerButton = Model.HeaderButtonOverride ?? site.HeaderButton;
+    int deliveryCharge = Model.DeliveryChargeOverride ?? site.DeliveryCharge;
+
+    HarbourOverride[] overrides =
+    [
+        new("Title suffix", Text(site.TitleSuffix), Text(Model.TitleSuffixOverride), $"Title: \"{title}\""),
+        new("Announcement banner", Text(site.Banner), Text(Model.BannerOverride), IsEmpty(banner) ? "No banner" : $"Banner: {Text(banner)}"),
+        new("Header button", Text(site.HeaderButton), Text(Model.HeaderButtonOverride), headerButton is null ? "No header button" : $"Header button: {headerButton.Name}"),
+        new("Delivery charge", Text(site.DeliveryCharge), Text(Model.DeliveryChargeOverride), deliveryCharge == 0 ? "Free delivery" : $"Delivery: £{deliveryCharge}"),
+    ];
+
+    static bool IsEmpty(IHtmlEncodedString? html) => string.IsNullOrWhiteSpace(html?.ToHtmlString());
+
+    // How a value reads to an editor: null is "not set", which only an override can be.
+    static string Text(object? value) => value switch
+    {
+        null => "not set",
+        "" => "empty",
+        string s => $"\"{s}\"",
+        IHtmlEncodedString html when IsEmpty(html) => "empty",
+        IHtmlEncodedString html => $"\"{System.Text.RegularExpressions.Regex.Replace(html.ToHtmlString() ?? string.Empty, "<[^>]+>", string.Empty)}\"",
+        Optional<Link> { Value: null } => "no link",
+        Optional<Link> { Value: { } link } => link.Name ?? link.Url ?? string.Empty,
+        Link link => link.Name ?? link.Url ?? string.Empty,
+        int pounds => $"£{pounds}",
+        _ => value.ToString() ?? string.Empty,
+    };
+}
+@await Html.PartialAsync("harbour/layout", new HarbourLayout(Model, site, title, banner, headerButton, deliveryCharge, Model.BodyText, overrides))

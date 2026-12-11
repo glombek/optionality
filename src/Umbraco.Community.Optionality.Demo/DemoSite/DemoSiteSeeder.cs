@@ -37,10 +37,12 @@ public class DemoSiteSeeder(
 {
     public const string DocumentTypeAlias = "optionalityDemo";
     public const string VariantDocumentTypeAlias = "optionalityVariantDemo";
-    public const string ArticleDocumentTypeAlias = "optionalityArticle";
+    public const string SiteHomeDocumentTypeAlias = "harbourHome";
+    public const string SitePageDocumentTypeAlias = "harbourPage";
     private const string SecondCulture = "da-DK";
     private const string BlockElementTypeAlias = "optionalityDemoBlock";
     private const string BlockListDataTypeName = "Optionality Demo Block List";
+    private const string SingleLinkDataTypeName = "Single Link";
 
     /// <summary>The wrapped editors: property alias and name, and the built-in Data Type to wrap.</summary>
     private static readonly (string Alias, string Name, string InnerDataType)[] Properties =
@@ -56,17 +58,16 @@ public class DemoSiteSeeder(
         ("optionalBlockList", "Block List", BlockListDataTypeName),
     ];
 
-    /// <summary>An article's properties: what a real site might make optional, and why.</summary>
-    private static readonly (string Alias, string Name, string InnerDataType, string Description)[] ArticleProperties =
+    /// <summary>
+    /// The example site's settings: plain properties on its home page, each of which a page can
+    /// override with an Optionality property, even with an empty value.
+    /// </summary>
+    private static readonly (string Alias, string Name, string DataType, string Description)[] SiteSettings =
     [
-        ("headingOverride", "Heading override", "Textstring", "Shown instead of the page name when set."),
-        ("metaDescription", "Meta description", "Textarea", "Inherited from the nearest ancestor when not set. Set it empty for no description."),
-        ("hideFromSearch", "Hide from search engines", "True/false", "Inherited from the nearest ancestor when not set."),
-        ("relatedCount", "Number of related pages", "Numeric", "3 when not set. Set it to 0 to show none."),
-        ("featuredPage", "Featured page", "Content Picker", "Inherited from the nearest ancestor when not set. Set it with nothing picked to show none."),
-        ("callsToAction", "Calls to action", "Multi URL Picker", "Inherited from the nearest ancestor when not set. Set it with no links to show none."),
-        ("contentChecked", "Content checked", "True/false", "Yes or no once someone has checked it; not set until then."),
-        ("readingTime", "Reading time (minutes)", "Numeric", "Not shown when not set. 0 means under a minute."),
+        ("titleSuffix", "Title suffix", "Textstring", "Added to the end of every page's title."),
+        ("banner", "Announcement banner", "Richtext editor", "Shown at the top of every page."),
+        ("headerButton", "Header button", SingleLinkDataTypeName, "Shown in every page's header."),
+        ("deliveryCharge", "Delivery charge (£)", "Numeric", "Charged on every order."),
     ];
 
     private static Guid User => UmbracoConstants.Security.SuperUserKey;
@@ -93,10 +94,16 @@ public class DemoSiteSeeder(
                 await CreateVariantPageAsync(home, variantType);
             }
 
-            IContentType articleType = contentTypeService.Get(ArticleDocumentTypeAlias) ?? await CreateArticleSchemaAsync(documentType);
-            if (home is not null && contentService.Count(ArticleDocumentTypeAlias) == 0)
+            IContentType? siteHomeType = contentTypeService.Get(SiteHomeDocumentTypeAlias);
+            IContentType? sitePageType = contentTypeService.Get(SitePageDocumentTypeAlias);
+            if (siteHomeType is null || sitePageType is null)
             {
-                await CreateArticlePagesAsync(home, articleType);
+                (siteHomeType, sitePageType) = await CreateSiteSchemaAsync(documentType);
+            }
+
+            if (home is not null && contentService.Count(SiteHomeDocumentTypeAlias) == 0)
+            {
+                await CreateSitePagesAsync(home, siteHomeType, sitePageType);
             }
         }
         catch (Exception ex)
@@ -342,95 +349,147 @@ public class DemoSiteSeeder(
     }
 
     /// <summary>
-    /// An article Document Type, allowed under the demo page and under itself, whose properties are
-    /// overrides of a default, or of the same property on an ancestor.
+    /// The example site's Document Types: a home page holding the site's settings, and a page with an
+    /// Optionality override for each setting.
     /// </summary>
-    private async Task<IContentType> CreateArticleSchemaAsync(IContentType parentType)
+    private async Task<(IContentType Home, IContentType Page)> CreateSiteSchemaAsync(IContentType parentType)
     {
         IDataType[] dataTypes = (await dataTypeService.GetAllAsync()).ToArray();
-        ITemplate template = await templateService.GetAsync(ArticleDocumentTypeAlias)
-            ?? await CreateTemplateAsync("Optionality Article", ArticleDocumentTypeAlias);
-        var articleType = new ContentType(shortStringHelper, UmbracoConstants.System.Root)
+        IDataType singleLink = dataTypes.FirstOrDefault(d => d.Name == SingleLinkDataTypeName) ?? await CreateSingleLinkDataTypeAsync();
+        IDataType DataType(string name) => name == SingleLinkDataTypeName ? singleLink : dataTypes.First(d => d.Name == name);
+        IDataType richText = DataType("Richtext editor");
+
+        ITemplate pageTemplate = await templateService.GetAsync(SitePageDocumentTypeAlias)
+            ?? await CreateTemplateAsync("Harbour Coffee Page", SitePageDocumentTypeAlias);
+        var pageType = new ContentType(shortStringHelper, UmbracoConstants.System.Root)
         {
-            Alias = ArticleDocumentTypeAlias,
-            Name = "Optionality Article",
-            Icon = "icon-article",
-            Description = "Real-world Optionality properties: overrides, and values inherited from ancestors.",
+            Alias = SitePageDocumentTypeAlias,
+            Name = "Harbour Coffee Page",
+            Icon = "icon-document",
+            Description = "A page of the example site, which can override any of the site's settings, even with nothing.",
         };
-        foreach ((string alias, string name, string inner, string description) in ArticleProperties)
+        pageType.AddPropertyType(new PropertyType(shortStringHelper, richText, "bodyText") { Name = "Body text" }, "content", "Content");
+        foreach ((string alias, string name, string dataType, _) in SiteSettings)
         {
-            articleType.AddPropertyType(
-                new PropertyType(shortStringHelper, dataTypes.First(d => d.Name == $"Optional {inner}"), alias) { Name = name, Description = description },
-                "content",
-                "Content");
+            string optionalName = $"Optional {dataType}";
+            IDataType optional = dataTypes.FirstOrDefault(d => d.Name == optionalName)
+                ?? await CreateOptionalDataTypeAsync(optionalName, DataType(dataType));
+            pageType.AddPropertyType(
+                new PropertyType(shortStringHelper, optional, $"{alias}Override")
+                {
+                    Name = $"{name} override",
+                    Description = "Replaces the site's setting on this page when \"Has value\" is on, even when it's empty.",
+                },
+                "overrides",
+                "Overrides");
         }
 
-        articleType.AllowedTemplates = [template];
-        articleType.SetDefaultTemplate(template);
-        Check(await contentTypeService.CreateAsync(articleType, User), "article Document Type");
+        pageType.AllowedTemplates = [pageTemplate];
+        pageType.SetDefaultTemplate(pageTemplate);
+        Check(await contentTypeService.CreateAsync(pageType, User), "site page Document Type");
 
-        articleType.AllowedContentTypes = [new ContentTypeSort(articleType.Key, 0, articleType.Alias)];
-        Check(await contentTypeService.UpdateAsync(articleType, User), "article Document Type");
+        ITemplate homeTemplate = await templateService.GetAsync(SiteHomeDocumentTypeAlias)
+            ?? await CreateTemplateAsync("Harbour Coffee Home", SiteHomeDocumentTypeAlias);
+        var homeType = new ContentType(shortStringHelper, UmbracoConstants.System.Root)
+        {
+            Alias = SiteHomeDocumentTypeAlias,
+            Name = "Harbour Coffee Home",
+            Icon = "icon-home",
+            Description = "The example site's home page, which holds the site's settings.",
+            AllowedContentTypes = [new ContentTypeSort(pageType.Key, 0, pageType.Alias)],
+        };
+        homeType.AddPropertyType(new PropertyType(shortStringHelper, richText, "bodyText") { Name = "Body text" }, "content", "Content");
+        foreach ((string alias, string name, string dataType, string description) in SiteSettings)
+        {
+            homeType.AddPropertyType(
+                new PropertyType(shortStringHelper, DataType(dataType), alias) { Name = name, Description = description },
+                "settings",
+                "Settings");
+        }
+
+        homeType.AllowedTemplates = [homeTemplate];
+        homeType.SetDefaultTemplate(homeTemplate);
+        Check(await contentTypeService.CreateAsync(homeType, User), "site home Document Type");
+
         IContentType parent = contentTypeService.Get(parentType.Key)!;
-        parent.AllowedContentTypes = [.. parent.AllowedContentTypes ?? [], new ContentTypeSort(articleType.Key, 1, articleType.Alias)];
+        parent.AllowedContentTypes = [.. parent.AllowedContentTypes ?? [], new ContentTypeSort(homeType.Key, 1, homeType.Alias)];
         Check(await contentTypeService.UpdateAsync(parent, User), "Document Type");
-        logger.LogInformation("Created the Optionality article Document Type");
-        return articleType;
+        logger.LogInformation("Created the example site's Document Types");
+        return (homeType, pageType);
+    }
+
+    /// <summary>A Multi URL Picker for one link, so its value is a <see cref="Umbraco.Cms.Core.Models.Link"/> rather than a list.</summary>
+    private async Task<IDataType> CreateSingleLinkDataTypeAsync()
+    {
+        var dataType = new DataType(propertyEditors[UmbracoConstants.PropertyEditors.Aliases.MultiUrlPicker]!, configurationSerializer)
+        {
+            Name = SingleLinkDataTypeName,
+            EditorUiAlias = "Umb.PropertyEditorUi.MultiUrlPicker",
+            ConfigurationData = new Dictionary<string, object> { ["maxNumber"] = 1 },
+        };
+        Check(await dataTypeService.CreateAsync(dataType, User), SingleLinkDataTypeName);
+        return dataType;
     }
 
     /// <summary>
-    /// A "Guides" section that sets defaults for its articles, and articles under it that inherit,
-    /// override, or set a value to nothing.
+    /// "Harbour Coffee", a small site whose pages each override some of its settings: with a different
+    /// value, or with an empty one, which is what Optionality makes possible.
     /// </summary>
-    private async Task CreateArticlePagesAsync(IContent home, IContentType articleType)
+    private async Task CreateSitePagesAsync(IContent parent, IContentType homeType, IContentType pageType)
     {
         IDataType[] dataTypes = (await dataTypeService.GetAllAsync()).ToArray();
-        Dictionary<string, Guid?> wrapped = ArticleProperties.ToDictionary(
-            p => p.Alias,
-            p => (dataTypes.First(d => d.Name == $"Optional {p.InnerDataType}").ConfigurationObject as OptionalityConfiguration)?.InnerDataTypeKey);
+        Dictionary<string, Guid?> wrapped = SiteSettings.ToDictionary(
+            s => s.Alias,
+            s => (dataTypes.First(d => d.Name == $"Optional {s.DataType}").ConfigurationObject as OptionalityConfiguration)?.InnerDataTypeKey);
 
-        void Set(IContent content, string alias, object? value) => content.SetValue(alias, Envelope(true, value, wrapped[alias]));
+        void Override(IContent content, string setting, JsonNode? value) =>
+            content.SetValue($"{setting}Override", Envelope(true, value, wrapped[setting]));
 
-        static JsonArray Links(params (string Name, string Url)[] links) =>
-            new([.. links.Select(l => (JsonNode)new JsonObject { ["name"] = l.Name, ["url"] = l.Url, ["type"] = "external" })]);
+        static JsonObject RichText(string markup) => new() { ["markup"] = markup, ["blocks"] = null };
 
-        IContent Publish(IContent content)
+        IContent Page(string name, int parentId, IContentType type, string body)
         {
-            contentService.Save(content);
-            contentService.Publish(content, ["*"]);
+            IContent content = contentService.Create(name, parentId, type);
+            content.SetValue("bodyText", RichText(body).ToJsonString());
             return content;
         }
 
-        IContent guides = contentService.Create("Guides", home.Id, articleType);
-        Set(guides, "metaDescription", "Guides to editing the site.");
-        Set(guides, "hideFromSearch", true);
-        Set(guides, "featuredPage", Udi.Create(UmbracoConstants.UdiEntityType.Document, home.Key).ToString());
-        Set(guides, "callsToAction", Links(("Contact the web team", "https://example.com/contact")));
-        Set(guides, "contentChecked", true);
-        Publish(guides);
+        void Publish(IContent content)
+        {
+            contentService.Save(content);
+            contentService.Publish(content, ["*"]);
+        }
 
-        // Overrides every inherited value, including with "nothing".
-        IContent writing = contentService.Create("Writing a guide", guides.Id, articleType);
-        Set(writing, "headingOverride", "How to write a guide");
-        Set(writing, "metaDescription", string.Empty);
-        Set(writing, "hideFromSearch", false);
-        Set(writing, "relatedCount", 0);
-        Set(writing, "featuredPage", null);
-        Set(writing, "callsToAction", new JsonArray());
-        Set(writing, "contentChecked", false);
-        Set(writing, "readingTime", 0);
-        Publish(writing);
+        IContent home = Page("Harbour Coffee", parent.Id, homeType, "<p>Speciality coffee, roasted by the harbour and delivered to your door.</p>");
+        home.SetValue("titleSuffix", " | Harbour Coffee");
+        home.SetValue("banner", RichText("<p>Free delivery on orders over £20 this week.</p>").ToJsonString());
+        home.SetValue("deliveryCharge", 4);
+        Publish(home);
 
-        // Overrides some values and inherits the rest.
-        IContent publishing = contentService.Create("Publishing a guide", guides.Id, articleType);
-        Set(publishing, "relatedCount", 1);
-        Set(publishing, "readingTime", 4);
-        Set(publishing, "callsToAction", Links(("Publishing checklist", "https://example.com/checklist"), ("Ask for a review", "https://example.com/review")));
-        Publish(publishing);
+        // Uses every one of the site's settings.
+        Publish(Page("Menu", home.Id, pageType, "<p>Espresso, flat white, filter coffee and cold brew, with beans from our own roastery.</p>"));
 
-        // Sets nothing, so everything comes from Guides or the defaults.
-        Publish(contentService.Create("Inheriting everything", guides.Id, articleType));
-        logger.LogInformation("Created the Optionality article pages");
+        // Free delivery: an override of 0, which a plain Numeric couldn't tell apart from "use the site's".
+        IContent subscription = Page("Coffee subscription", home.Id, pageType, "<p>A bag of freshly roasted beans every month.</p>");
+        Override(subscription, "deliveryCharge", 0);
+        Override(subscription, "banner", RichText("<p>Your first bag is half price.</p>"));
+        Publish(subscription);
+
+        // No banner, to keep checkout clear, and no header button, which would only link back here.
+        IContent order = Page("Order online", home.Id, pageType, "<p>Choose your coffee and we'll have it with you tomorrow.</p>");
+        Override(order, "banner", null);
+        Override(order, "headerButton", null);
+        Publish(order);
+
+        // Shared on its own, so its title is just its name, and its button goes to the offer.
+        IContent campaign = Page("Summer of cold brew", home.Id, pageType, "<p>Cold brew, steeped for 18 hours. Your first one is on us.</p>");
+        Override(campaign, "titleSuffix", string.Empty);
+        Override(campaign, "headerButton", new JsonArray(new JsonObject { ["name"] = "Claim your free cold brew", ["url"] = "https://example.com/cold-brew", ["type"] = "external" }));
+        Publish(campaign);
+
+        home.SetValue("headerButton", new JsonArray(new JsonObject { ["name"] = "Order online", ["type"] = "document", ["unique"] = order.Key, ["udi"] = Udi.Create(UmbracoConstants.UdiEntityType.Document, order.Key).ToString() }).ToJsonString());
+        Publish(home);
+        logger.LogInformation("Created the example site");
     }
 
     private static string Envelope(bool hasValue, object? value, Guid? innerDataTypeKey)
