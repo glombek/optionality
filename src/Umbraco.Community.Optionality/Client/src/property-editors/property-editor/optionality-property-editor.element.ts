@@ -97,6 +97,9 @@ export class OptionalityPropertyEditorElement
   /** Holds the validation of anything inside the wrapped editor (e.g. blocks), and reports it only while set. */
   readonly #innerValidation = new UmbValidationContext(this);
   #outerValidation?: typeof UMB_VALIDATION_CONTEXT.TYPE;
+  /** The validation context the wrapped editor's messages are reported to: the outer one, while set. */
+  #reportingTo?: typeof UMB_VALIDATION_CONTEXT.TYPE;
+  #keptMessages?: ReturnType<UmbValidationContext["messages"]["getNotFilteredMessages"]>;
   #dataPath?: string;
   #formControl?: FormControl;
 
@@ -239,10 +242,23 @@ export class OptionalityPropertyEditorElement
   }
 
   #syncInnerValidation() {
-    if (this.#dataPath) {
-      const outer = this.#value?.hasValue ? this.#outerValidation : undefined;
-      this.#innerValidation.inheritFrom(outer, `${this.#dataPath}.value`);
+    if (!this.#dataPath) {
+      return;
     }
+    const outer = this.#value?.hasValue ? this.#outerValidation : undefined;
+    if (!outer && this.#reportingTo) {
+      // Turning "Has value" off clears the messages. Keep them, so turning it on again shows them,
+      // as a field (e.g. in an inline block) doesn't report itself invalid again until it changes.
+      this.#keptMessages = this.#innerValidation.messages.getNotFilteredMessages();
+    }
+    this.#innerValidation.inheritFrom(outer, `${this.#dataPath}.value`);
+    if (outer && !this.#reportingTo && this.#keptMessages?.length) {
+      this.#innerValidation.messages.addMessageObjects(this.#keptMessages);
+    }
+    if (outer) {
+      this.#keptMessages = undefined;
+    }
+    this.#reportingTo = outer;
   }
 
   #syncInnerState() {
