@@ -55,9 +55,12 @@ public class EditorEmptyValues(OptionalityEmptyValueProviderCollection overrides
         try
         {
             object? inter = wrapped.ConvertSourceToInter(owner, null, false);
-            return deliveryApi
+            object? value = deliveryApi
                 ? wrapped.ConvertInterToDeliveryApiObject(owner, PropertyCacheLevel.Element, inter, false, false)
                 : wrapped.ConvertInterToObject(owner, PropertyCacheLevel.Element, inter, false);
+
+            // ClrType is ModelClrType with Models Builder's placeholders replaced by the real model types.
+            return value ?? EmptyFor(deliveryApi ? wrapped.DeliveryApiModelClrType : wrapped.ClrType ?? wrapped.ModelClrType);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -66,4 +69,19 @@ public class EditorEmptyValues(OptionalityEmptyValueProviderCollection overrides
             return null;
         }
     }
+
+    /// <summary>The empty value for a type whose converter gives null for no value, or null if it has none.</summary>
+    private static object? EmptyFor(Type type) => type switch
+    {
+        // Umbraco reads null as default(T) for a value type, so that's what a plain property gives.
+        { IsValueType: true } when Nullable.GetUnderlyingType(type) is null => Activator.CreateInstance(type),
+
+        // An empty list can't be mistaken for a real one. Only collections that can be made empty with
+        // no other state: arrays, the interfaces an array implements, and List<T>.
+        { IsSZArray: true } => Array.CreateInstance(type.GetElementType()!, 0),
+        { IsGenericType: true } when type.GetGenericTypeDefinition() == typeof(List<>) => Activator.CreateInstance(type),
+        { IsInterface: true, IsGenericType: true } when type.GetGenericArguments() is [Type item] && type.IsAssignableFrom(item.MakeArrayType())
+            => Array.CreateInstance(item, 0),
+        _ => null,
+    };
 }

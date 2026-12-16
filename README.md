@@ -37,7 +37,9 @@ An Optionality property is `null` when "Has value" is off. When it's on, it's th
 | When it's empty, the wrapped Data Type gives | Property type | Not set | Set to nothing |
 |---|---|---|---|
 | A value: `""` (text, Dropdown), `0`, `false`, an empty list (multiple pickers, Multi URL Picker, Checkbox list, Tags), `BlockListModel.Empty`, `BlockGridModel.Empty`, empty rich text | the wrapped type, made nullable (`string?`, `int?`, `bool?`, …) | `null` | that value |
-| `null`: single pickers (`IPublishedContent`, `MediaWithCrops`), a Multi URL Picker limited to one `Link`, Image Cropper, Color Picker, Radiobox | `Optional<T>` | `null` | an `Optional<T>` whose `Value` is `null` |
+| `null`, for a number, `bool` or other value type | the wrapped type, made nullable | `null` | its default (`0`, `false`), which is what a plain property reads |
+| `null`, for an array, `List<T>`, or an interface an array implements (`IEnumerable<T>`, `IReadOnlyList<T>`, …) | the wrapped type | `null` | an empty list |
+| `null`, for anything else: single pickers (`IPublishedContent`, `MediaWithCrops`), a Multi URL Picker limited to one `Link`, Image Cropper, Color Picker, Radiobox | `Optional<T>` | `null` | an `Optional<T>` whose `Value` is `null` |
 | Dates and times (`DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan`) | `Optional<T>` | `null` | an `Optional<T>` holding the Data Type's own value, e.g. `DateTime.MinValue` |
 
 Optionality asks each wrapped Data Type's converter what it gives for no value, so other packages' Data Types follow the same rule. When that's `null`, `null` would mean both "not set" and "set to nothing" (e.g. a Content Picker that's on, with nothing picked), so the property is an `Optional<T>` instead: `null` when not set, and an `Optional<T>` holding the value (maybe `null`) when set. Dates and times are `Optional<T>` too, because the minimum date or zero time they give when empty looks like a real value. Which type a property has depends on the wrapped Data Type's settings: a Multi URL Picker limited to one link is a `Link`, not a list.
@@ -102,7 +104,7 @@ public class MyComposer : IComposer
 
 ### What Optionality doesn't change
 
-Optionality never changes the type or the values a wrapped Data Type returns. It only adds "not set", by making the type nullable or wrapping it in an `Optional<T>`. "Set to nothing" is whatever the wrapped Data Type gives when it's empty, as a plain property of that Data Type would: a Dropdown with nothing selected is `""`, and a Radiobox is `null`.
+Optionality never changes the type or the values a wrapped Data Type returns. It only adds "not set", by making the type nullable or wrapping it in an `Optional<T>`. "Set to nothing" is whatever the wrapped Data Type gives when it's empty, as a plain property of that Data Type would: a Dropdown with nothing selected is `""`, and a Radiobox is `null`. The one exception is lists: where a Data Type gives `null` for an empty list, Optionality gives an empty list, which can't be mistaken for a real one, so the property can be nullable rather than an `Optional<T>`.
 
 To change what a Data Type itself returns, such as an empty Numeric being `null` rather than `0`, use a package that replaces its value converter, such as [Emptiness](https://github.com/JasonElkin/Emptiness). Optionality reads the wrapped value with whichever converter Umbraco picks, so it uses theirs.
 

@@ -133,6 +133,7 @@ public class OptionalityValueConverterTests
     [InlineData(typeof(IReadOnlyList<Link>), typeof(IReadOnlyList<Link>))]
     [InlineData(typeof(IList<string>), typeof(IList<string>))]
     [InlineData(typeof(string[]), typeof(string[]))]
+    [InlineData(typeof(List<string>), typeof(List<string>))]
     [InlineData(typeof(BlockListModel), typeof(BlockListModel))]
     [InlineData(typeof(BlockGridModel), typeof(BlockGridModel))]
     [InlineData(typeof(IHtmlEncodedString), typeof(IHtmlEncodedString))]
@@ -142,7 +143,6 @@ public class OptionalityValueConverterTests
     [InlineData(typeof(DateTime), typeof(Optional<DateTime>))]
     [InlineData(typeof(int?), typeof(Optional<int?>))]
     [InlineData(typeof(object), typeof(Optional<object>))]
-    [InlineData(typeof(List<string>), typeof(Optional<List<string>>))]
     public void ValueType_FollowsTheReturnTypeRule(Type wrapped, Type expected)
     {
         var (converter, outer) = Create();
@@ -358,6 +358,57 @@ public class OptionalityValueConverterTests
 
         Assert.Equal(typeof(Optional<Rating>), converter.GetPropertyValueType(outer));
         Assert.Equal(new Optional<Rating>(null), Convert("""{"hasValue":true}"""));
+    }
+
+    [Fact]
+    public void AValueTypeWhoseConverterGivesNullForNoValue_IsNullable_WithItsDefault()
+    {
+        // As Umbraco reads it for a plain property.
+        _innerConverter.ValueType = typeof(int);
+        _innerConverter.NoValue = () => null;
+        var (converter, outer) = Create();
+
+        Assert.Equal(typeof(int?), converter.GetPropertyValueType(outer));
+        Assert.Equal(0, Convert("""{"hasValue":true}"""));
+        Assert.Equal(0, ConvertForDeliveryApi("""{"hasValue":true}"""));
+    }
+
+    public static TheoryData<Type, Type> ListsAConverterLeavesNull => new()
+    {
+        { typeof(List<Rating>), typeof(List<Rating>) },
+        { typeof(IEnumerable<Rating>), typeof(Rating[]) },
+        { typeof(IReadOnlyList<Rating>), typeof(Rating[]) },
+        { typeof(Rating[]), typeof(Rating[]) },
+    };
+
+    [Theory]
+    [MemberData(nameof(ListsAConverterLeavesNull))]
+    public void AListWhoseConverterGivesNullForNoValue_IsNullable_AndEmptyWhenSetToNothing(Type wrapped, Type empty)
+    {
+        _innerConverter.ValueType = wrapped;
+        _innerConverter.NoValue = () => null;
+        var (converter, outer) = Create();
+
+        Assert.Equal(wrapped, converter.GetPropertyValueType(outer));
+        object? value = Convert("""{"hasValue":true}""");
+        Assert.IsType(empty, value);
+        Assert.Empty((System.Collections.IEnumerable)value!);
+        Assert.Empty((System.Collections.IEnumerable)ConvertForDeliveryApi("""{"hasValue":true}""")!);
+    }
+
+    // A collection with state of its own, which an empty instance couldn't fill in.
+    private sealed class Gallery(string title) : List<Rating>
+    {
+        public string Title => title;
+    }
+
+    [Fact]
+    public void AnotherCollectionWhoseConverterGivesNullForNoValue_IsOptional()
+    {
+        _innerConverter.ValueType = typeof(Gallery);
+        var (converter, outer) = Create();
+
+        Assert.Equal(typeof(Optional<Gallery>), converter.GetPropertyValueType(outer));
     }
 
     [Fact]
