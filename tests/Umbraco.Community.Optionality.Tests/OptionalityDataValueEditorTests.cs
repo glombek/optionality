@@ -305,6 +305,42 @@ public class OptionalityDataValueEditorTests
         return editor.Validate(new JsonObject { ["hasValue"] = true, ["value"] = inner }, required, format, PropertyValidationContext.Empty()).ToArray();
     }
 
+    [Theory]
+    [InlineData("bad", null, false)]
+    [InlineData("good", null, true)]
+    [InlineData("abc", "^[0-9]+$", false)]
+    [InlineData("123", "^[0-9]+$", true)]
+    public void Validate_APlainValue_IsCheckedAsSet(string value, string? format, bool valid)
+    {
+        OptionalityDataValueEditor editor = CreateEditor();
+        editor.ConfigurationObject = Configuration;
+
+        Assert.Equal(valid, !editor.Validate(value, false, format, PropertyValidationContext.Empty()).Any());
+    }
+
+    [Fact]
+    public void Validate_Mandatory_APlainValue_UsesTheWrappedEditorsRules()
+    {
+        OptionalityDataValueEditor editor = CreateEditor();
+        editor.ConfigurationObject = Configuration;
+        _inner.OwnRequiredValidator = new RejectsFalse();
+
+        Assert.Single(editor.Validate(false, true, null, PropertyValidationContext.Empty()));
+        Assert.Empty(editor.Validate(true, true, null, PropertyValidationContext.Empty()));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Validate_Mandatory_AnEmptyPlainValue_IsNotSetSoIsValid(string? value)
+    {
+        OptionalityDataValueEditor editor = CreateEditor();
+        editor.ConfigurationObject = Configuration;
+
+        Assert.Empty(editor.Validate(value, true, "^[0-9]+$", PropertyValidationContext.Empty()));
+    }
+
     [Fact]
     public void Validate_Regex_SetButEmpty_IsNotChecked()
     {

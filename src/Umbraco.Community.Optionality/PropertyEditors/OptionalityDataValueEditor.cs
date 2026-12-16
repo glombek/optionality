@@ -73,9 +73,7 @@ public class OptionalityDataValueEditor : DataValueEditor, IDataValueReference, 
             return null;
         }
 
-        // Callers that don't know about Optionality (e.g. an import, or the API with a plain value)
-        // send the wrapped editor's value on its own: treat it as set, as for values saved before the switch.
-        Envelope<object> envelope = Read<object>(editorValue.Value) ?? new(IsSet(editorValue.Value), editorValue.Value);
+        Envelope<object> envelope = ReadEditorValue(editorValue.Value);
         if (InnerFor(editorValue.DataTypeConfiguration) is not { } inner)
         {
             // No wrapped editor to ask, so store what the editor sent.
@@ -138,9 +136,9 @@ public class OptionalityDataValueEditor : DataValueEditor, IDataValueReference, 
     /// <summary>The editor value when "Has value" is on, as the wrapped editor receives it; otherwise nothing to validate.</summary>
     private static bool TryGetSetValue(object? value, out object? innerValue)
     {
-        Envelope<object>? envelope = Read<object>(value);
-        innerValue = envelope?.Value;
-        return envelope?.HasValue == true;
+        Envelope<object> envelope = ReadEditorValue(value);
+        innerValue = envelope.Value;
+        return envelope.HasValue;
     }
 
     private static (string? Text, string ValueType) AsText(object? innerValue) => innerValue switch
@@ -281,6 +279,12 @@ public class OptionalityDataValueEditor : DataValueEditor, IDataValueReference, 
             return null;
         }
     }
+
+    /// <summary>The envelope sent by the editor. Callers that don't know about Optionality (e.g. an
+    /// import, or the API with a plain value) send the wrapped editor's value on its own: treat it as
+    /// set, as for values saved before the switch.</summary>
+    private static Envelope<object> ReadEditorValue(object? value) =>
+        Read<object>(value) ?? new(IsSet(value), value);
 
     /// <summary>The stored inner value as the wrapped editor would read it from the database: JSON
     /// text for objects and arrays, otherwise a scalar. A value that isn't an envelope was saved before
