@@ -104,9 +104,14 @@
                         else
                         {
                             @Describe(row.Value)
-                            @if (row.Value is MediaWithCrops image)
+                            @if (row.Value is MediaWithCrops or IEnumerable<MediaWithCrops>)
                             {
-                                <div><img src="@image.GetCropUrl(width: 120)" alt="@image.Name" width="120" /></div>
+                                <div>
+                                    @foreach (MediaWithCrops image in row.Value as IEnumerable<MediaWithCrops> ?? [(MediaWithCrops)row.Value])
+                                    {
+                                        <img src="@image.GetCropUrl(width: 120)" alt="@image.Name" width="120" />
+                                    }
+                                </div>
                             }
                         }
                     </td>

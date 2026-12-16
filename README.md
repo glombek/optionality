@@ -160,7 +160,7 @@ cd ../../Umbraco.Community.Optionality.Demo
 dotnet run
 ```
 
-- The sample page is at http://localhost:56156/. It lists every Optionality property with its type, whether it's set, and its value. It includes the pickers: a Media Picker and a Multiple Media Picker (using two small images the demo adds to the media library), a Multi URL Picker, a Single Link (a Multi URL Picker limited to one link) and a Multinode Treepicker.
+- The sample page is at http://localhost:56156/. It lists every Optionality property with its type, whether it's set, and its value. It includes the pickers: a Media Picker (holding one of two small images the demo adds to the media library) and a Multiple Media Picker (holding both), a Multi URL Picker, a Single Link (a Multi URL Picker limited to one link), a Multinode Treepicker, and a Single Node Treepicker (a Multinode Treepicker limited to one item).
 - The backoffice is at https://localhost:44323/umbraco. Log in as `admin@example.com` with password `1234567890`.
 - To start again, stop the site and delete `src/Umbraco.Community.Optionality.Demo/umbraco/Data/Umbraco.sqlite.db*`.
 
@@ -168,7 +168,7 @@ A second page, **Variant demo**, adds a Danish language and culture-variant Opti
 
 **Harbour Coffee** is a small example site. Its home page holds the site's settings (a title suffix, an announcement banner, a header button and a delivery charge), and each page can override them with Optionality properties. The overrides that need Optionality are the empty ones: the order page turns off the banner and the header button, the subscription page makes delivery free with a charge of 0, and a campaign page drops the title suffix. Each page shows how its settings were worked out.
 
-The schema and sample content come from `DemoSite/DemoSiteSeeder.cs`, which only creates what's missing, so backoffice changes survive restarts.
+The schema and sample content come from `DemoSite/DemoSiteSeeder.cs`, which only creates what's missing, so backoffice changes survive restarts. On an existing database it also adds demo properties added since (so a demo property deleted from the Document Type comes back on restart) and fills in pickers that have never had a value; the page is only republished if it had no unpublished changes.
 
 The pages use Models Builder models, in `SourceCodeAuto` mode: they're written to `src/Umbraco.Community.Optionality.Demo/umbraco/models` when a Document Type changes, and committed, so rebuild after changing the schema.
 
