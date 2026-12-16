@@ -568,8 +568,10 @@ public class DemoSiteSeeder(
         }
 
         IMedia[] images = EnsureDemoImages();
-        IContent? site = contentService.GetPagedChildren(page.Id, 0, 10, out _).FirstOrDefault(c => c.ContentType.Alias == SiteHomeDocumentTypeAlias);
-        IContent[] sitePages = site is null ? [] : contentService.GetPagedChildren(site.Id, 0, 2, out _).ToArray();
+        IContent[] Children(int parentId, int take) =>
+            contentService.GetPagedChildren(parentId, 0, take, out _, null, null, Ordering.By("sortOrder"), false).ToArray();
+        IContent? site = Children(page.Id, 10).FirstOrDefault(c => c.ContentType.Alias == SiteHomeDocumentTypeAlias);
+        IContent[] sitePages = site is null ? [] : Children(site.Id, 2);
 
         var wrapped = new Dictionary<string, Guid>();
         foreach (IPropertyType propertyType in contentTypeService.Get(page.ContentType.Key)!.CompositionPropertyTypes)

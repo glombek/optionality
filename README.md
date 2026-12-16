@@ -64,6 +64,8 @@ Optionality asks each wrapped Data Type's converter what it gives for no value, 
 @((Model.PageOverride?.Value ?? Model.Page)?.Name)              @* "set to nothing" falls back too *@
 ```
 
+**Pickers:** a single Media Picker is an `Optional<MediaWithCrops>` and a Single Link an `Optional<Link>`, so `??` works for them: `(Model.HeroOverride ?? Model.Hero)?.Url()`. Multiple Media Pickers, Multi URL Pickers and Multinode Treepickers are lists (`IEnumerable<MediaWithCrops>?`, `IEnumerable<Link>?`, `IEnumerable<IPublishedContent>?`), which are empty when set to nothing. A Multinode Treepicker limited to one item is an `Optional<IPublishedContent>`, so it needs `is { } o ? o.Value : …` as above. A picker's references (such as "Used by" on a picked media item) are only tracked while "Has value" is on.
+
 **Careful:** the conversion also lets `Link? link = Model.LinkOverride;` compile, which turns "not set" into `null`, the same as "set to nothing". Keep the `Optional<Link>` if you need the difference.
 
 `Optional<T>` has `Value`, equality and `ToString()`, and nothing else. `@Model.LinkOverride` writes what the value would on its own: HTML such as rich text as it is, and anything else encoded.
@@ -158,7 +160,7 @@ cd ../../Umbraco.Community.Optionality.Demo
 dotnet run
 ```
 
-- The sample page is at http://localhost:56156/. It lists every Optionality property with its type, whether it's set, and its value.
+- The sample page is at http://localhost:56156/. It lists every Optionality property with its type, whether it's set, and its value. It includes the pickers: a Media Picker and a Multiple Media Picker (using two small images the demo adds to the media library), a Multi URL Picker, a Single Link (a Multi URL Picker limited to one link) and a Multinode Treepicker.
 - The backoffice is at https://localhost:44323/umbraco. Log in as `admin@example.com` with password `1234567890`.
 - To start again, stop the site and delete `src/Umbraco.Community.Optionality.Demo/umbraco/Data/Umbraco.sqlite.db*`.
 
