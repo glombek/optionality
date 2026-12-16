@@ -319,6 +319,10 @@ export class OptionalityPropertyEditorElement
       display: flex;
       align-items: center;
       gap: var(--uui-size-space-3);
+      /* Above the wrapped editor, which can reach up into this row: an empty Multi URL Picker's list
+         has a negative top margin, and would otherwise catch clicks meant for the toggle. */
+      position: relative;
+      z-index: 1;
     }
     .hint {
       color: var(--uui-color-text-alt);
