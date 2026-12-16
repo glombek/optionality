@@ -1,5 +1,6 @@
 # Publishes the package to NuGet when a version tag (v1.2.3, v1.2.3-beta.1) is pushed.
-# Needs a NUGET_API_KEY repository secret.
+# Uses NuGet Trusted Publishing: needs a policy on nuget.org for this repository and release.yml, and
+# a NUGET_USER repository secret holding the nuget.org username of whoever created the policy.
 name: Release
 
 on:
@@ -11,7 +12,7 @@ permissions:
   contents: read
 
 jobs:
-  publish:
+  pack:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -46,8 +47,31 @@ jobs:
         with:
           name: nupkg
           path: artifacts/*.nupkg
+          if-no-files-found: error
+
+  # A separate job, so the build and its npm packages can't request a NuGet key.
+  publish:
+    needs: pack
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: nupkg
+          path: artifacts
+
+      - name: Get a short-lived NuGet key
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ secrets.NUGET_USER }}
 
       - name: Push to NuGet
         env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
         run: dotnet nuget push "artifacts/*.nupkg" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
