@@ -93,6 +93,9 @@ export class OptionalityPropertyEditorElement extends UmbLitElement implements U
     this.#innerDataTypeKey = key;
 
     const { data: dataType, error } = await this.#dataTypeRepository.requestByUnique(key);
+    if (key !== this.#innerDataTypeKey) {
+      return; // Destroyed, or given another Data Type to wrap, while loading.
+    }
     if (!dataType) {
       const notFound = !error || (UmbApiError.isUmbApiError(error) && error.status === 404);
       if (!notFound) {
@@ -111,6 +114,10 @@ export class OptionalityPropertyEditorElement extends UmbLitElement implements U
       ? umbExtensionsRegistry.getByAlias<ManifestPropertyEditorUi>(dataType.editorUiAlias)
       : undefined;
     const element = manifest ? await createExtensionElement(manifest) : undefined;
+    if (key !== this.#innerDataTypeKey) {
+      element?.destroy?.();
+      return;
+    }
     if (!manifest || !element) {
       this.#setProblem(`The editor for the wrapped Data Type "${dataType.name}" isn't available.`);
       return;
@@ -131,6 +138,7 @@ export class OptionalityPropertyEditorElement extends UmbLitElement implements U
   #setInnerElement(element: UmbPropertyEditorUiElement | undefined) {
     if (this._innerElement) {
       this._innerElement.removeEventListener("change", this.#onInnerChange);
+      this._innerElement.destroy?.();
     }
     this._innerElement = element;
     if (this._innerElement) {
@@ -213,13 +221,10 @@ export class OptionalityPropertyEditorElement extends UmbLitElement implements U
     }
   `;
 
-  public destroy(): void {
+  override destroy(): void {
+    this.#innerDataTypeKey = undefined;
     this.#setInnerElement(undefined);
-  }
-
-  override disconnectedCallback(): void {
-    this.destroy();
-    super.disconnectedCallback();
+    super.destroy();
   }
 }
 
