@@ -20,11 +20,13 @@
     <RepositoryUrl>https://github.com/glombek/optionality</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageIcon>icon.png</PackageIcon>
     <!-- Add <PackageLicenseExpression> (and a LICENSE file) once the licence is chosen. -->
   </PropertyGroup>
 
   <ItemGroup>
     <None Include="../../README.md" Pack="true" PackagePath="/" />
+    <None Include="../../docs/images/icon.png" Pack="true" PackagePath="/" />
   </ItemGroup>
 
   <ItemGroup>
