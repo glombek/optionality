@@ -1,5 +1,6 @@
 using Umbraco.Cms.Core.Composing;
 using Umbraco.Cms.Core.DependencyInjection;
+using Umbraco.Cms.Core.Models.PublishedContent;
 
 namespace Umbraco.Community.Optionality.EmptyValues;
 
@@ -7,12 +8,19 @@ namespace Umbraco.Community.Optionality.EmptyValues;
 public class OptionalityEmptyValueProviderCollection(Func<IEnumerable<IOptionalityEmptyValueProvider>> items)
     : BuilderCollectionBase<IOptionalityEmptyValueProvider>(items)
 {
-    /// <summary>Whether a provider has an empty value for <paramref name="type"/>.</summary>
-    public bool HasEmptyValue(Type type) => this.Any(provider => provider.HasEmptyValue(type));
+    /// <summary>The first provider's answer, or <c>null</c> if none has one.</summary>
+    public bool? HasEmptyValue(IPublishedPropertyType wrapped, Type type) =>
+        this.Select(provider => provider.HasEmptyValue(wrapped, type)).FirstOrDefault(answer => answer is not null);
 
-    /// <summary>The first provider's empty value for <paramref name="type"/>, or <c>null</c> if none has one.</summary>
-    public object? GetEmptyValue(Type type) =>
-        this.FirstOrDefault(provider => provider.HasEmptyValue(type))?.GetEmptyValue(type);
+    /// <summary>
+    /// The empty value of the first provider with an answer, or <c>null</c> if it has none.
+    /// <paramref name="decidedBy"/> is the type the answer is for, when <paramref name="type"/> is its real type.
+    /// </summary>
+    public object? GetEmptyValue(IPublishedPropertyType wrapped, Type type, Type? decidedBy = null) =>
+        this.FirstOrDefault(provider => provider.HasEmptyValue(wrapped, decidedBy ?? type) is not null) is { } provider
+        && provider.HasEmptyValue(wrapped, decidedBy ?? type) == true
+            ? provider.GetEmptyValue(wrapped, type)
+            : null;
 }
 
 public class OptionalityEmptyValueProviderCollectionBuilder

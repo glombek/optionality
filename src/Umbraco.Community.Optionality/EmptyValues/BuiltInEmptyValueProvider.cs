@@ -1,63 +1,34 @@
-using Umbraco.Cms.Core.Models.Blocks;
-using Umbraco.Cms.Core.Models.DeliveryApi;
-using Umbraco.Cms.Core.Strings;
+using Umbraco.Cms.Core.Models.PublishedContent;
 
 namespace Umbraco.Community.Optionality.EmptyValues;
 
 /// <summary>
-/// Empty values for the types where one can't be mistaken for a real value: booleans, numbers and
-/// enums (their default), text, collections, block lists and grids, and rich text. Anything else,
-/// such as a single picked item, a link, an image crop or a date, has no empty value.
+/// Built-in Data Types with no empty value, which return <c>Optional&lt;T&gt;</c>. Every other Data
+/// Type's empty value is what its converter gives for no value.
 /// </summary>
 public class BuiltInEmptyValueProvider : IOptionalityEmptyValueProvider
 {
-    private static readonly HashSet<Type> DefaultValueTypes =
+    // Their converters give their minimum value or zero for no value, which looks like a real one.
+    private static readonly HashSet<Type> DatesAndTimes =
     [
-        typeof(bool),
-        typeof(byte), typeof(sbyte), typeof(short), typeof(ushort),
-        typeof(int), typeof(uint), typeof(long), typeof(ulong),
-        typeof(float), typeof(double), typeof(decimal),
+        typeof(DateTime),
+        typeof(DateTimeOffset),
+        typeof(DateOnly),
+        typeof(TimeOnly),
+        typeof(TimeSpan),
     ];
 
-    // The collection interfaces an empty array is.
-    private static readonly HashSet<Type> CollectionInterfaces =
+    // With nothing selected, these give null, as a plain property does: never "".
+    private static readonly HashSet<string> NothingSelectedIsNull =
     [
-        typeof(IEnumerable<>),
-        typeof(IReadOnlyCollection<>),
-        typeof(IReadOnlyList<>),
-        typeof(ICollection<>),
-        typeof(IList<>),
+        Umbraco.Cms.Core.Constants.PropertyEditors.Aliases.RadioButtonList,
     ];
 
-    public bool HasEmptyValue(Type type) =>
-        DefaultValueTypes.Contains(type)
-        || type.IsEnum
-        || type == typeof(string)
-        || type.IsArray
-        || IsCollectionInterface(type)
-        || type == typeof(BlockListModel)
-        || type == typeof(BlockGridModel)
-        || type == typeof(IHtmlEncodedString)
-        || type == typeof(RichTextModel)
-        || type == typeof(ApiBlockListModel)
-        || type == typeof(ApiBlockGridModel);
+    public bool? HasEmptyValue(IPublishedPropertyType wrapped, Type type) =>
+        DatesAndTimes.Contains(Nullable.GetUnderlyingType(type) ?? type) || NothingSelectedIsNull.Contains(wrapped.EditorAlias)
+            ? false
+            : null;
 
-    public object GetEmptyValue(Type type) => type switch
-    {
-        _ when DefaultValueTypes.Contains(type) || type.IsEnum => Activator.CreateInstance(type)!,
-        _ when type == typeof(string) => string.Empty,
-        _ when type.IsArray => Array.CreateInstance(type.GetElementType()!, 0),
-        _ when IsCollectionInterface(type) => Array.CreateInstance(type.GetGenericArguments()[0], 0),
-        _ when type == typeof(BlockListModel) => BlockListModel.Empty,
-        _ when type == typeof(BlockGridModel) => BlockGridModel.Empty,
-        _ when type == typeof(IHtmlEncodedString) => new HtmlEncodedString(string.Empty),
-        _ when type == typeof(RichTextModel) => RichTextModel.Empty(),
-        _ when type == typeof(ApiBlockListModel) => new ApiBlockListModel([]),
-        // 12 is Umbraco's default number of grid columns.
-        _ when type == typeof(ApiBlockGridModel) => new ApiBlockGridModel(12, []),
-        _ => throw new ArgumentException($"{type} has no empty value.", nameof(type)),
-    };
-
-    private static bool IsCollectionInterface(Type type) =>
-        type.IsGenericType && CollectionInterfaces.Contains(type.GetGenericTypeDefinition());
+    public object GetEmptyValue(IPublishedPropertyType wrapped, Type type) =>
+        throw new ArgumentException($"{wrapped.EditorAlias} has no empty value.", nameof(wrapped));
 }

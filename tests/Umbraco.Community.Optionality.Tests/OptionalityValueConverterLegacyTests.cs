@@ -41,18 +41,22 @@ public class OptionalityValueConverterLegacyTests
             "Umbraco.Community.Optionality.PropertyEditorUi",
             new Lazy<object?>(() => new OptionalityConfiguration { InnerDataTypeKey = InnerKey })));
 
-        // Passes the source through, so the tests see exactly what the wrapped converter was given.
+        // Passes the source through, so the tests see exactly what the wrapped converter was given. For
+        // no value, gives what Umbraco's text and number converters give: "" or 0.
         _innerConverter.IsConverter(Arg.Any<IPublishedPropertyType>()).Returns(true);
-        _innerConverter.ConvertSourceToIntermediate(_owner, Arg.Any<IPublishedPropertyType>(), Arg.Any<object?>(), Arg.Any<bool>())
+        _innerConverter.ConvertSourceToIntermediate(Arg.Any<IPublishedElement>(), Arg.Any<IPublishedPropertyType>(), Arg.Any<object?>(), Arg.Any<bool>())
             .Returns(call => call.ArgAt<object?>(2));
-        _innerConverter.ConvertIntermediateToObject(_owner, Arg.Any<IPublishedPropertyType>(), Arg.Any<PropertyCacheLevel>(), Arg.Any<object?>(), Arg.Any<bool>())
-            .Returns(call => call.ArgAt<object?>(3));
+        _innerConverter.ConvertIntermediateToObject(Arg.Any<IPublishedElement>(), Arg.Any<IPublishedPropertyType>(), Arg.Any<PropertyCacheLevel>(), Arg.Any<object?>(), Arg.Any<bool>())
+            .Returns(call => call.ArgAt<object?>(3) ?? (_innerType == typeof(string) ? string.Empty : Activator.CreateInstance(_innerType)));
 
         _converter = TestConverters.Create(dataTypeService, contentTypeFactory);
     }
 
+    private Type _innerType = typeof(string);
+
     private object? Convert(object? source, Type innerType)
     {
+        _innerType = innerType;
         _innerConverter.GetPropertyValueType(Arg.Any<IPublishedPropertyType>()).Returns(innerType);
         object? inter = _converter.ConvertSourceToIntermediate(_owner, _outer, source, false);
         return _converter.ConvertIntermediateToObject(_owner, _outer, PropertyCacheLevel.Element, inter, false);

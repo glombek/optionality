@@ -26,10 +26,13 @@ public class OptionalityValueConverterTests
     private readonly FakeInnerConverter _innerConverter = new();
 
     /// <summary>Stands in for the wrapped Data Type's converter: records the source it's given, and
-    /// returns it prefixed (or throws, for "throw").</summary>
+    /// returns it prefixed (or throws, for "throw"). For no value, it gives what Umbraco's converters
+    /// give for its type, unless <see cref="NoValue"/> says otherwise.</summary>
     private sealed class FakeInnerConverter : IPropertyValueConverter
     {
         public Type ValueType { get; set; } = typeof(string);
+
+        public Func<object?>? NoValue { get; set; }
 
         public object? LastSource { get; private set; }
 
@@ -53,14 +56,26 @@ public class OptionalityValueConverterTests
         public object? ConvertIntermediateToObject(IPublishedElement owner, IPublishedPropertyType propertyType, PropertyCacheLevel referenceCacheLevel, object? inter, bool preview) =>
             inter switch
             {
-                null => null,
+                null => NoValue is null ? EmptyFor(ValueType) : NoValue(),
                 "throw" => throw new InvalidOperationException("Can't read this"),
                 _ when ValueType == typeof(string) => $"converted:{inter}",
                 _ => inter,
             };
+
+        private static object? EmptyFor(Type type) => type switch
+        {
+            _ when type == typeof(string) => string.Empty,
+            { IsValueType: true } when Nullable.GetUnderlyingType(type) is null => Activator.CreateInstance(type),
+            { IsArray: true } => Array.CreateInstance(type.GetElementType()!, 0),
+            { IsInterface: true, IsGenericType: true } when type.GetGenericArguments() is [Type item] => Array.CreateInstance(item, 0),
+            _ when type == typeof(BlockListModel) => BlockListModel.Empty,
+            _ when type == typeof(BlockGridModel) => BlockGridModel.Empty,
+            _ when type == typeof(IHtmlEncodedString) => new HtmlEncodedString(string.Empty),
+            _ => null,
+        };
     }
 
-    private (OptionalityValueConverter Converter, IPublishedPropertyType Outer) Create(bool innerExists = true, bool alwaysReturnOptional = false)
+    private (OptionalityValueConverter Converter, IPublishedPropertyType Outer) Create(bool innerExists = true, bool alwaysReturnOptional = false, params IOptionalityEmptyValueProvider[] providers)
     {
         IDataType? innerDataType = null;
         if (innerExists)
@@ -86,7 +101,7 @@ public class OptionalityValueConverterTests
             "Umbraco.Community.Optionality.PropertyEditorUi",
             new Lazy<object?>(() => new OptionalityConfiguration { InnerDataTypeKey = InnerKey })));
 
-        return (TestConverters.Create(_dataTypeService, _contentTypeFactory, alwaysReturnOptional), outer);
+        return (TestConverters.Create(_dataTypeService, _contentTypeFactory, alwaysReturnOptional, providers), outer);
     }
 
     private object? Convert(string? source, bool innerExists = true, bool alwaysReturnOptional = false)
@@ -301,26 +316,106 @@ public class OptionalityValueConverterTests
 
     private sealed class LinkEmptyValues : IOptionalityEmptyValueProvider
     {
-        public bool HasEmptyValue(Type type) => type == typeof(Link);
+        public bool? HasEmptyValue(IPublishedPropertyType wrapped, Type type) => type == typeof(Link) ? true : null;
 
-        public object GetEmptyValue(Type type) => new Link { Name = "empty" };
+        public object GetEmptyValue(IPublishedPropertyType wrapped, Type type) => new Link { Name = "empty" };
     }
 
     [Fact]
     public void ARegisteredEmptyValue_MakesTheTypeNullableRatherThanOptional()
     {
         _innerConverter.ValueType = typeof(Link);
-        IPublishedPropertyType outer = Create().Outer;
-        var converter = new OptionalityValueConverter(
-            _dataTypeService,
-            _contentTypeFactory,
-            NullLogger<OptionalityValueConverter>.Instance,
-            new OptionalityEmptyValueProviderCollection(() => [new BuiltInEmptyValueProvider(), new LinkEmptyValues()]),
-            Options.Create(new OptionalitySettings()));
+        var (converter, outer) = Create(providers: new LinkEmptyValues());
 
         Assert.Equal(typeof(Link), converter.GetPropertyValueType(outer));
         object? inter = converter.ConvertSourceToIntermediate(_owner, outer, """{"hasValue":true}""", false);
         Assert.Equal("empty", Assert.IsType<Link>(converter.ConvertIntermediateToObject(_owner, outer, PropertyCacheLevel.Element, inter, false)).Name);
+    }
+
+    // A third-party type: its empty value is whatever its converter gives for no value.
+    private sealed record Rating(int Stars)
+    {
+        public static readonly Rating None = new(0);
+    }
+
+    [Fact]
+    public void ATypeWhoseConverterGivesAValueForNoValue_IsNullable_WithThatAsItsEmptyValue()
+    {
+        _innerConverter.ValueType = typeof(Rating);
+        _innerConverter.NoValue = () => Rating.None;
+        var (converter, outer) = Create();
+
+        Assert.Equal(typeof(Rating), converter.GetPropertyValueType(outer));
+        Assert.Same(Rating.None, Convert("""{"hasValue":true}"""));
+        Assert.Null(Convert("""{"hasValue":false}"""));
+    }
+
+    [Fact]
+    public void ATypeWhoseConverterGivesNullForNoValue_IsOptional()
+    {
+        _innerConverter.ValueType = typeof(Rating);
+        var (converter, outer) = Create();
+
+        Assert.Equal(typeof(Optional<Rating>), converter.GetPropertyValueType(outer));
+        Assert.Equal(new Optional<Rating>(null), Convert("""{"hasValue":true}"""));
+    }
+
+    [Fact]
+    public void ATypeWhoseConverterThrowsForNoValue_IsOptional()
+    {
+        _innerConverter.ValueType = typeof(Rating);
+        _innerConverter.NoValue = () => throw new InvalidOperationException("Needs a real page");
+        var (converter, outer) = Create();
+
+        Assert.Equal(typeof(Optional<Rating>), converter.GetPropertyValueType(outer));
+    }
+
+    [Theory]
+    [InlineData(typeof(DateTime), typeof(Optional<DateTime>))]
+    [InlineData(typeof(DateTimeOffset?), typeof(Optional<DateTimeOffset?>))]
+    [InlineData(typeof(DateOnly), typeof(Optional<DateOnly>))]
+    [InlineData(typeof(TimeSpan), typeof(Optional<TimeSpan>))]
+    public void Dates_HaveNoEmptyValue_EvenWhenTheirConverterGivesOne(Type wrapped, Type expected)
+    {
+        // Umbraco's date converter gives DateTime.MinValue for no value, which looks like a real date.
+        _innerConverter.ValueType = wrapped;
+        _innerConverter.NoValue = () => DateTime.MinValue;
+        var (converter, outer) = Create();
+
+        Assert.Equal(expected, converter.GetPropertyValueType(outer));
+    }
+
+    [Fact]
+    public void AProviderCanTakeAwayAConvertersEmptyValue()
+    {
+        _innerConverter.ValueType = typeof(Rating);
+        _innerConverter.NoValue = () => Rating.None;
+        var (converter, outer) = Create(providers: new NoEmptyRating());
+
+        Assert.Equal(typeof(Optional<Rating>), converter.GetPropertyValueType(outer));
+    }
+
+    private sealed class NoEmptyRating : IOptionalityEmptyValueProvider
+    {
+        public bool? HasEmptyValue(IPublishedPropertyType wrapped, Type type) => type == typeof(Rating) ? false : null;
+
+        public object GetEmptyValue(IPublishedPropertyType wrapped, Type type) => throw new NotSupportedException();
+    }
+
+    [Fact]
+    public void AProviderCanMatchTheWrappedEditor()
+    {
+        var (converter, outer) = Create(providers: new NoEmptyValueForTheInnerEditor());
+
+        Assert.Equal(typeof(Optional<string>), converter.GetPropertyValueType(outer));
+    }
+
+    private sealed class NoEmptyValueForTheInnerEditor : IOptionalityEmptyValueProvider
+    {
+        public bool? HasEmptyValue(IPublishedPropertyType wrapped, Type type) =>
+            wrapped.EditorAlias == InnerEditorAlias ? false : null;
+
+        public object GetEmptyValue(IPublishedPropertyType wrapped, Type type) => throw new NotSupportedException();
     }
 
     // Content Delivery API. The fake wrapped converter has no Delivery API conversion of its own, so

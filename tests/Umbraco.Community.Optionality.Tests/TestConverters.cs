@@ -9,15 +9,18 @@ namespace Umbraco.Community.Optionality.Tests;
 
 internal static class TestConverters
 {
-    /// <summary>An Optionality value converter with the built-in empty values, as the package registers it.</summary>
+    /// <summary>An Optionality value converter with the built-in empty value overrides, as the package registers it, and any others.</summary>
     public static OptionalityValueConverter Create(
         IDataTypeService dataTypeService,
         IPublishedContentTypeFactory contentTypeFactory,
-        bool alwaysReturnOptional = false) =>
+        bool alwaysReturnOptional = false,
+        params IOptionalityEmptyValueProvider[] providers) =>
         new(
             dataTypeService,
             contentTypeFactory,
             NullLogger<OptionalityValueConverter>.Instance,
-            new OptionalityEmptyValueProviderCollection(() => [new BuiltInEmptyValueProvider()]),
+            new EditorEmptyValues(
+                new OptionalityEmptyValueProviderCollection(() => [new BuiltInEmptyValueProvider(), .. providers]),
+                NullLogger<EditorEmptyValues>.Instance),
             Options.Create(new OptionalitySettings { AlwaysReturnOptional = alwaysReturnOptional }));
 }

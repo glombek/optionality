@@ -37,8 +37,9 @@ public class OptionalityValueConverterVariantTests
         _innerConverter.GetPropertyValueType(Arg.Any<IPublishedPropertyType>()).Returns(typeof(string));
         _innerConverter.ConvertSourceToIntermediate(Arg.Any<IPublishedElement>(), Arg.Any<IPublishedPropertyType>(), Arg.Any<object?>(), Arg.Any<bool>())
             .Returns(call => call.ArgAt<object?>(2));
+        // Like Umbraco's text converters, gives "" for no value.
         _innerConverter.ConvertIntermediateToObject(Arg.Any<IPublishedElement>(), Arg.Any<IPublishedPropertyType>(), Arg.Any<PropertyCacheLevel>(), Arg.Any<object?>(), Arg.Any<bool>())
-            .Returns(call => call.ArgAt<object?>(3));
+            .Returns(call => call.ArgAt<object?>(3) ?? string.Empty);
     }
 
     private IPublishedPropertyType Outer(IPublishedContentType contentType, string alias, ContentVariation variations)

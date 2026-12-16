@@ -16,7 +16,7 @@ public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryAp
     private readonly IDataTypeService _dataTypeService;
     private readonly IPublishedContentTypeFactory _contentTypeFactory;
     private readonly ILogger<OptionalityValueConverter> _logger;
-    private readonly OptionalityEmptyValueProviderCollection _emptyValues;
+    private readonly EditorEmptyValues _emptyValues;
     private readonly bool _alwaysReturnOptional;
 
     // Keyed by the outer published property type, not its Data Type id: several properties can share
@@ -30,7 +30,7 @@ public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryAp
         IDataTypeService dataTypeService,
         IPublishedContentTypeFactory contentTypeFactory,
         ILogger<OptionalityValueConverter> logger,
-        OptionalityEmptyValueProviderCollection emptyValues,
+        EditorEmptyValues emptyValues,
         IOptions<OptionalitySettings> settings)
     {
         _dataTypeService = dataTypeService;
@@ -50,17 +50,19 @@ public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryAp
     // conversions are the wrapped Data Type's, with Umbraco's own choice of converter (e.g. a specific
     // converter wins over a [DefaultPropertyValueConverter]), so Optionality never picks one itself.
 
-    // Return types (see README): "not set" is null. When the wrapped type has an empty value (e.g.
-    // "" for text, an empty list, false or 0), the property is that type made nullable, and a wrapped
-    // converter's null becomes the empty value, so null always means "not set". Otherwise null can't
+    // Return types (see README): "not set" is null. When the wrapped Data Type has an empty value (what
+    // its converter gives for no value, e.g. "", an empty list, false or 0; see EditorEmptyValues), the
+    // property is that type made nullable, and a wrapped converter's null becomes the empty value, so
+    // null always means "not set". Otherwise null can't
     // tell "not set" from "set to nothing", so the property is an Optional<T>, which is null when not
     // set and holds the value (maybe null) when set. Optionality:AlwaysReturnOptional makes every
     // property an Optional<T>.
 
     public override Type GetPropertyValueType(IPublishedPropertyType propertyType)
     {
-        Type wrapped = ResolveInner(propertyType)?.ModelClrType ?? typeof(object);
-        if (UsesOptional(wrapped))
+        IPublishedPropertyType? inner = ResolveInner(propertyType);
+        Type wrapped = inner?.ModelClrType ?? typeof(object);
+        if (inner is null || UsesOptional(inner))
         {
             return typeof(Optional<>).MakeGenericType(wrapped);
         }
@@ -92,6 +94,7 @@ public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryAp
             return null;
         }
 
+        bool optional = UsesOptional(inner);
         object? value;
         try
         {
@@ -113,16 +116,16 @@ public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryAp
 
         // ClrType is ModelClrType with Models Builder's placeholders replaced by the real model types.
         Type wrapped = inner.ClrType ?? inner.ModelClrType;
-        value ??= _emptyValues.GetEmptyValue(wrapped);
-        return UsesOptional(inner.ModelClrType)
+        value ??= _emptyValues.GetEmptyValue(inner);
+        return optional
             ? Activator.CreateInstance(typeof(Optional<>).MakeGenericType(wrapped), [value])
             : value;
     }
 
     // Content Delivery API: the same rule as for Razor, with the wrapped Data Type's Delivery API types.
     // Not set is null. When set, it's the wrapped Data Type's own Delivery API value, with null
-    // replaced by the type's empty value ("" for text, [] for lists and pickers, empty rich text). For
-    // types with no empty value (e.g. a single picker or link), null would be ambiguous, so the value is
+    // replaced by its Delivery API empty value (e.g. "", [] or empty rich text). For Data Types with no
+    // empty value (e.g. a single Content Picker, or a date), null would be ambiguous, so the value is
     // wrapped as { "hasValue": true, "value": … }, as Razor wraps it in an Optional<T>; so is every
     // value when Optionality:AlwaysReturnOptional is on. The value comes through the inner property
     // type, so Umbraco's choice of converter, and expansion of pickers and blocks, apply as usual.
@@ -136,8 +139,9 @@ public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryAp
 
     public Type GetDeliveryApiPropertyValueType(IPublishedPropertyType propertyType)
     {
-        Type wrapped = ResolveInner(propertyType)?.DeliveryApiModelClrType ?? typeof(object);
-        if (UsesOptional(wrapped))
+        IPublishedPropertyType? inner = ResolveInner(propertyType);
+        Type wrapped = inner?.DeliveryApiModelClrType ?? typeof(object);
+        if (inner is null || UsesDeliveryApiOptional(inner))
         {
             return typeof(OptionalityDeliveryApiValue);
         }
@@ -160,6 +164,7 @@ public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryAp
             return null;
         }
 
+        bool optional = UsesDeliveryApiOptional(inner);
         object? value;
         try
         {
@@ -177,9 +182,8 @@ public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryAp
             value = null;
         }
 
-        Type wrapped = inner.DeliveryApiModelClrType;
-        value ??= _emptyValues.GetEmptyValue(wrapped);
-        return UsesOptional(wrapped) ? new OptionalityDeliveryApiValue(true, value) : value;
+        value ??= _emptyValues.GetDeliveryApiEmptyValue(inner);
+        return optional ? new OptionalityDeliveryApiValue(true, value) : value;
     }
 
     /// <summary>The wrapped Data Type's published property type for this property, or null when there's no wrapped Data Type.</summary>
@@ -201,8 +205,10 @@ public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryAp
             : _contentTypeFactory.CreatePropertyType(propertyType.ContentType, propertyType.Alias, dataType.Id, propertyType.Variations);
     }
 
-    /// <summary>Whether a property wrapping <paramref name="wrapped"/> returns <see cref="Optional{T}"/>, rather than <paramref name="wrapped"/> made nullable.</summary>
-    private bool UsesOptional(Type wrapped) => _alwaysReturnOptional || !_emptyValues.HasEmptyValue(wrapped);
+    /// <summary>Whether a property wrapping <paramref name="wrapped"/> returns <see cref="Optional{T}"/>, rather than its type made nullable.</summary>
+    private bool UsesOptional(IPublishedPropertyType wrapped) => _alwaysReturnOptional || !_emptyValues.HasEmptyValue(wrapped);
+
+    private bool UsesDeliveryApiOptional(IPublishedPropertyType wrapped) => _alwaysReturnOptional || !_emptyValues.HasDeliveryApiEmptyValue(wrapped);
 
     // A class, as ConditionalWeakTable needs one, and null (no wrapped Data Type) is cached too.
     private sealed record InnerResolution(IPublishedPropertyType? Inner);

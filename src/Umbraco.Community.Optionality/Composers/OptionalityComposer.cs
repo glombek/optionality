@@ -14,6 +14,7 @@ public class OptionalityComposer : IComposer
         builder.DataEditors().Add<OptionalityPropertyEditor>();
         builder.PropertyValueConverters().Append<OptionalityValueConverter>();
         builder.OptionalityEmptyValueProviders().Append<BuiltInEmptyValueProvider>();
+        builder.Services.AddSingleton<EditorEmptyValues>();
         builder.Services.AddOptions<OptionalitySettings>().BindConfiguration(OptionalitySettings.SectionName);
         builder.AddNotificationAsyncHandler<DataTypeSavingNotification, OptionalityDataTypeGuard>();
 

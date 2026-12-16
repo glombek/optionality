@@ -32,17 +32,15 @@ The value is stored as `{ "hasValue": true, "value": … }`, where `value` is th
 
 ## Using the values in Razor
 
-An Optionality property is `null` when "Has value" is off. When it's on, it's the wrapped Data Type's value, with its type made nullable, so the type tells you whether "set to nothing" is possible:
+An Optionality property is `null` when "Has value" is off. When it's on, it's the wrapped Data Type's value. "Set to nothing" is what the wrapped Data Type gives when it's empty, as a plain property of it would, and that decides the property's type:
 
-| Wrapped type | Property type | Not set | Set to nothing |
+| When it's empty, the wrapped Data Type gives | Property type | Not set | Set to nothing |
 |---|---|---|---|
-| `bool`, numbers, enums | `T?` (`bool?`, `int?`, …) | `null` | the wrapped value (`false`, `0`) |
-| `string` | `string?` | `null` | `""` |
-| Collections: `IEnumerable<X>`, `IReadOnlyList<X>`, `IList<X>`, arrays… | the same type | `null` | empty |
-| `BlockListModel`, `BlockGridModel`, `IHtmlEncodedString` (Rich Text) | the same type | `null` | `BlockListModel.Empty`, `BlockGridModel.Empty`, empty HTML |
-| Everything else: `IPublishedContent`, `IPublishedElement`, `MediaWithCrops`, `Link`, `ImageCropperValue`, dates, already-nullable types, `object`, other packages' types | `Optional<T>` | `null` | an `Optional<T>` whose `Value` is `null` |
+| A value: `""` (text, Dropdown), `0`, `false`, an empty list (multiple pickers, Multi URL Picker, Checkbox list, Tags), `BlockListModel.Empty`, `BlockGridModel.Empty`, empty rich text | the wrapped type, made nullable (`string?`, `int?`, `bool?`, …) | `null` | that value |
+| `null`: single pickers (`IPublishedContent`, `MediaWithCrops`), a Multi URL Picker limited to one `Link`, Image Cropper, Color Picker, Radiobox | `Optional<T>` | `null` | an `Optional<T>` whose `Value` is `null` |
+| Dates and times (`DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan`) | `Optional<T>` | `null` | an `Optional<T>` holding the Data Type's own value, e.g. `DateTime.MinValue` |
 
-For the types in the last row, `null` would mean both "not set" and "set to nothing" (e.g. a Content Picker that's on, with nothing picked), so the property is an `Optional<T>` instead: `null` when not set, and an `Optional<T>` holding the value (maybe `null`) when set. Which wrapped type a property has depends on the wrapped Data Type's settings: a Multi URL Picker limited to one link is a `Link`, not a list.
+Optionality asks each wrapped Data Type's converter what it gives for no value, so other packages' Data Types follow the same rule. When that's `null`, `null` would mean both "not set" and "set to nothing" (e.g. a Content Picker that's on, with nothing picked), so the property is an `Optional<T>` instead: `null` when not set, and an `Optional<T>` holding the value (maybe `null`) when set. Dates and times are `Optional<T>` too, because the minimum date or zero time they give when empty looks like a real value. Which type a property has depends on the wrapped Data Type's settings: a Multi URL Picker limited to one link is a `Link`, not a list.
 
 ```cshtml
 @* An override: a set value wins, even if it's empty; otherwise fall back. *@
@@ -80,15 +78,19 @@ To make every Optionality property an `Optional<T>`, value types included, for o
 
 It's read at startup, so restart the site, and regenerate your models, after changing it. In the Content Delivery API, it wraps every value that's set in a `{ "hasValue": true, "value": … }` object.
 
-### Empty values for other types
+### Overriding empty values
 
-Other packages' types return `Optional<T>`, because Optionality only uses empty values it knows can't be mistaken for real ones. To give one of your types an empty value, so it returns `T?` instead, register an `IOptionalityEmptyValueProvider`:
+If a Data Type's converter gives an empty value that could be mistaken for a real one, as dates do, or gives `null` where you have a better empty value, register an `IOptionalityEmptyValueProvider`. It can match the type, or the wrapped property type's editor or Data Type, and answers `true` (here's the empty value: `T?`), `false` (there's none: `Optional<T>`) or `null` (leave it to the converter):
 
 ```csharp
 public class MyEmptyValues : IOptionalityEmptyValueProvider
 {
-    public bool HasEmptyValue(Type type) => type == typeof(MyListModel);
-    public object GetEmptyValue(Type type) => MyListModel.Empty;
+    public bool? HasEmptyValue(IPublishedPropertyType wrapped, Type type) =>
+        type == typeof(MyListModel) ? true
+        : wrapped.EditorAlias == "My.StarRating" ? false
+        : null;
+
+    public object GetEmptyValue(IPublishedPropertyType wrapped, Type type) => MyListModel.Empty;
 }
 
 public class MyComposer : IComposer
@@ -98,9 +100,15 @@ public class MyComposer : IComposer
 }
 ```
 
+### What Optionality doesn't change
+
+Optionality never changes the type or the values a wrapped Data Type returns. It only adds "not set", by making the type nullable or wrapping it in an `Optional<T>`. "Set to nothing" is whatever the wrapped Data Type gives when it's empty, as a plain property of that Data Type would: a Dropdown with nothing selected is `""`, and a Radiobox is `null`.
+
+To change what a Data Type itself returns, such as an empty Numeric being `null` rather than `0`, use a package that replaces its value converter, such as [Emptiness](https://github.com/JasonElkin/Emptiness). Optionality reads the wrapped value with whichever converter Umbraco picks, so it uses theirs.
+
 ## Content Delivery API
 
-The Content Delivery API follows the same rule as Razor (see the table in [Using the values in Razor](#using-the-values-in-razor)), with the wrapped Data Type's Delivery API values. A property that isn't set is `null`. When it's set, it's the wrapped Data Type's own value, with `null` replaced by an empty value (`""` for text, `[]` for lists, pickers that allow several items and Multi URL Pickers, `{ "markup": "", "blocks": [] }` for rich text, `false` or `0`). For types where `null` would be ambiguous, such as a single picker or link, the value is wrapped in an object instead, as Razor wraps it in an `Optional<T>`:
+The Content Delivery API follows the same rule as Razor (see the table in [Using the values in Razor](#using-the-values-in-razor)), with the wrapped Data Type's Delivery API values. A property that isn't set is `null`. When it's set, it's the wrapped Data Type's own value, and set to nothing is what it gives in the Delivery API when it's empty (e.g. `""`, `[]`, `{ "markup": "", "blocks": [] }`, `false` or `0`). Where that's `null`, as for a single Content Picker, or it's a date, the value is wrapped in an object instead, as Razor wraps it in an `Optional<T>`. The Delivery API gives some Data Types a different type from Razor: Media Pickers and Multi URL Pickers are always lists, so even a single one is `[]` when set to nothing.
 
 ```json
 "subtitle": "",
