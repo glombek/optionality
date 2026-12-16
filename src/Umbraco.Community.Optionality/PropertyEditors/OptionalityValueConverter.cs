@@ -67,7 +67,7 @@ public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryAp
             return typeof(Optional<>).MakeGenericType(wrapped);
         }
 
-        return wrapped.IsValueType ? typeof(Nullable<>).MakeGenericType(wrapped) : wrapped;
+        return MakeNullable(wrapped);
     }
 
     public override PropertyCacheLevel GetPropertyCacheLevel(IPublishedPropertyType propertyType) =>
@@ -146,7 +146,7 @@ public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryAp
             return typeof(OptionalityDeliveryApiValue);
         }
 
-        return wrapped.IsValueType ? typeof(Nullable<>).MakeGenericType(wrapped) : wrapped;
+        return MakeNullable(wrapped);
     }
 
     public object? ConvertIntermediateToDeliveryApiObject(
@@ -209,6 +209,9 @@ public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryAp
     private bool UsesOptional(IPublishedPropertyType wrapped) => _alwaysReturnOptional || !_emptyValues.HasEmptyValue(wrapped);
 
     private bool UsesDeliveryApiOptional(IPublishedPropertyType wrapped) => _alwaysReturnOptional || !_emptyValues.HasDeliveryApiEmptyValue(wrapped);
+
+    private static Type MakeNullable(Type type) =>
+        type.IsValueType && Nullable.GetUnderlyingType(type) is null ? typeof(Nullable<>).MakeGenericType(type) : type;
 
     // A class, as ConditionalWeakTable needs one, and null (no wrapped Data Type) is cached too.
     private sealed record InnerResolution(IPublishedPropertyType? Inner);

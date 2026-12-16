@@ -373,6 +373,43 @@ public class OptionalityValueConverterTests
         Assert.Equal(0, ConvertForDeliveryApi("""{"hasValue":true}"""));
     }
 
+    [Fact]
+    public void ANullableTypeWhoseConverterGivesAValueForNoValue_IsUnchanged()
+    {
+        _innerConverter.ValueType = typeof(int?);
+        _innerConverter.NoValue = () => 0;
+        var (converter, outer) = Create();
+
+        Assert.Equal(typeof(int?), converter.GetPropertyValueType(outer));
+        Assert.Equal(typeof(int?), converter.GetDeliveryApiPropertyValueType(outer));
+        foreach (Func<string?, object?> convert in new Func<string?, object?>[] { s => Convert(s), s => ConvertForDeliveryApi(s) })
+        {
+            Assert.Null(convert("""{"hasValue":false}"""));
+            Assert.Equal(0, convert("""{"hasValue":true}"""));
+            Assert.Equal(5, convert("""{"hasValue":true,"value":5}"""));
+        }
+    }
+
+    [Fact]
+    public void ANullableTypeWithARegisteredEmptyValue_IsUnchanged()
+    {
+        _innerConverter.ValueType = typeof(int?);
+        var (converter, outer) = Create(providers: new NullableIntEmptyValues());
+
+        Assert.Equal(typeof(int?), converter.GetPropertyValueType(outer));
+        Assert.Equal(typeof(int?), converter.GetDeliveryApiPropertyValueType(outer));
+        object? inter = converter.ConvertSourceToIntermediate(_owner, outer, """{"hasValue":true}""", false);
+        Assert.Equal(-1, converter.ConvertIntermediateToObject(_owner, outer, PropertyCacheLevel.Element, inter, false));
+        Assert.Equal(-1, converter.ConvertIntermediateToDeliveryApiObject(_owner, outer, PropertyCacheLevel.Element, inter, false, false));
+    }
+
+    private sealed class NullableIntEmptyValues : IOptionalityEmptyValueProvider
+    {
+        public bool? HasEmptyValue(IPublishedPropertyType wrapped, Type type) => type == typeof(int?) ? true : null;
+
+        public object GetEmptyValue(IPublishedPropertyType wrapped, Type type) => -1;
+    }
+
     public static TheoryData<Type, Type> ListsAConverterLeavesNull => new()
     {
         { typeof(List<Rating>), typeof(List<Rating>) },
