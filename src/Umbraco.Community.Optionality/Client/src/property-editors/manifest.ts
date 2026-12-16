@@ -1,6 +1,9 @@
 import type { ManifestPropertyEditorSchema, ManifestPropertyEditorUi } from "@umbraco-cms/backoffice/property-editor";
+import type { ManifestPropertyValidationPathTranslator } from "@umbraco-cms/backoffice/validation";
 
-export const manifests: Array<ManifestPropertyEditorSchema | ManifestPropertyEditorUi> = [
+export const manifests: Array<
+  ManifestPropertyEditorSchema | ManifestPropertyEditorUi | ManifestPropertyValidationPathTranslator<unknown>
+> = [
   {
     type: "propertyEditorSchema",
     alias: "Umbraco.Community.Optionality",
@@ -48,5 +51,12 @@ export const manifests: Array<ManifestPropertyEditorSchema | ManifestPropertyEdi
       icon: "icon-autofill",
       group: "common",
     },
+  },
+  {
+    type: "propertyValidationPathTranslator",
+    alias: "Umbraco.Community.Optionality.ValidationPathTranslator",
+    name: "Optionality Validation Path Translator",
+    forEditorAlias: "Umbraco.Community.Optionality",
+    api: () => import("./validation/optionality-validation-path-translator.api.js"),
   },
 ];
