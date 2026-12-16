@@ -24,6 +24,7 @@ public class OptionalityValueConverterTests
     private readonly IPublishedContentTypeFactory _contentTypeFactory = Substitute.For<IPublishedContentTypeFactory>();
     private readonly IPublishedElement _owner = Substitute.For<IPublishedElement>();
     private readonly FakeInnerConverter _innerConverter = new();
+    private readonly Dictionary<string, Type> _modelTypes = [];
 
     /// <summary>Stands in for the wrapped Data Type's converter: records the source it's given, and
     /// returns it prefixed (or throws, for "throw"). For no value, it gives what Umbraco's converters
@@ -88,7 +89,7 @@ public class OptionalityValueConverterTests
         _dataTypeService.GetAsync(InnerKey).Returns(innerDataType);
 
         var contentType = Substitute.For<IPublishedContentType>();
-        InnerPropertyTypes.Setup(_contentTypeFactory, InnerId, _innerConverter);
+        InnerPropertyTypes.Setup(_contentTypeFactory, InnerId, _modelTypes, _innerConverter);
 
         var outer = Substitute.For<IPublishedPropertyType>();
         outer.EditorAlias.Returns(Constants.PropertyEditors.OptionalityAlias);
@@ -431,6 +432,45 @@ public class OptionalityValueConverterTests
         Assert.IsType(empty, value);
         Assert.Empty((System.Collections.IEnumerable)value!);
         Assert.Empty((System.Collections.IEnumerable)ConvertForDeliveryApi("""{"hasValue":true}""")!);
+    }
+
+    public static TheoryData<Type, Type> ListsOfModels => new()
+    {
+        { typeof(IEnumerable<>).MakeGenericType(ModelType.For("newThing")), typeof(Rating[]) },
+        { typeof(IReadOnlyList<>).MakeGenericType(ModelType.For("newThing")), typeof(Rating[]) },
+        { typeof(List<>).MakeGenericType(ModelType.For("newThing")), typeof(List<Rating>) },
+        { ModelType.For("newThing").MakeArrayType(), typeof(Rating[]) },
+    };
+
+    [Theory]
+    [MemberData(nameof(ListsOfModels), DisableDiscoveryEnumeration = true)]
+    public void AListOfModels_HasTheSameType_BeforeAndAfterTheModelIsCompiled(Type wrapped, Type empty)
+    {
+        _innerConverter.ValueType = wrapped;
+        _innerConverter.NoValue = () => null;
+        var (converter, outer) = Create();
+
+        Assert.Same(wrapped, converter.GetPropertyValueType(outer));
+
+        _modelTypes["newThing"] = typeof(Rating);
+        object? inter = converter.ConvertSourceToIntermediate(_owner, outer, """{"hasValue":true}""", false);
+        Assert.IsType(empty, converter.ConvertIntermediateToObject(_owner, outer, PropertyCacheLevel.Element, inter, false));
+
+        var (afterRebuilding, outerAfterRebuilding) = Create();
+        Assert.Same(wrapped, afterRebuilding.GetPropertyValueType(outerAfterRebuilding));
+    }
+
+    [Fact]
+    public void ASingleModelWhoseConverterGivesNullForNoValue_IsOptional_BeforeTheModelIsCompiled()
+    {
+        _innerConverter.ValueType = ModelType.For("newThing");
+        _innerConverter.NoValue = () => null;
+        var (converter, outer) = Create();
+
+        Type type = converter.GetPropertyValueType(outer);
+
+        Assert.Equal(typeof(Optional<>), type.GetGenericTypeDefinition());
+        Assert.Same(_innerConverter.ValueType, type.GetGenericArguments()[0]);
     }
 
     // A collection with state of its own, which an empty instance couldn't fill in.

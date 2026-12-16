@@ -14,14 +14,22 @@ internal static class InnerPropertyTypes
 {
     public const string InnerEditorAlias = "Test.Inner";
 
-    public static void Setup(IPublishedContentTypeFactory contentTypeFactory, int innerDataTypeId, params IPropertyValueConverter[] converters)
+    public static void Setup(IPublishedContentTypeFactory contentTypeFactory, int innerDataTypeId, params IPropertyValueConverter[] converters) =>
+        Setup(contentTypeFactory, innerDataTypeId, [], converters);
+
+    /// <param name="modelTypes">The compiled models, by content type alias. As in Umbraco, any other model's <c>ClrType</c> throws.</param>
+    public static void Setup(
+        IPublishedContentTypeFactory contentTypeFactory,
+        int innerDataTypeId,
+        Dictionary<string, Type> modelTypes,
+        params IPropertyValueConverter[] converters)
     {
         contentTypeFactory.GetDataType(innerDataTypeId).Returns(
             new PublishedDataType(innerDataTypeId, InnerEditorAlias, InnerEditorAlias, new Lazy<object?>(() => null)));
 
         var collection = new PropertyValueConverterCollection(() => converters);
         IPublishedModelFactory modelFactory = Substitute.For<IPublishedModelFactory>();
-        modelFactory.MapModelType(Arg.Any<Type>()).Returns(call => call.Arg<Type>());
+        modelFactory.MapModelType(Arg.Any<Type>()).Returns(call => ModelType.Map(call.Arg<Type>(), modelTypes));
 
         contentTypeFactory
             .CreatePropertyType(Arg.Any<IPublishedContentType>(), Arg.Any<string>(), innerDataTypeId, Arg.Any<ContentVariation>())
