@@ -73,7 +73,12 @@ export class OptionalityPropertyEditorElement extends UmbLitElement implements U
   constructor() {
     super();
     this.consumeContext(UMB_PROPERTY_CONTEXT, (context) => {
-      this.observe(context?.label, (label) => (this._propertyLabel = label));
+      this.observe(context?.label, (label) => {
+        this._propertyLabel = label;
+        if (this._innerElement) {
+          this._innerElement.name = label;
+        }
+      });
     });
   }
 
@@ -126,6 +131,8 @@ export class OptionalityPropertyEditorElement extends UmbLitElement implements U
     this._problem = undefined;
 
     element.manifest = manifest;
+    element.name = this._propertyLabel;
+    element.dataSourceAlias = dataType.editorDataSourceAlias ?? undefined;
     this.#setInnerElement(element);
     // After the value, as Umbraco does: a Dropdown only lists a saved option its Data Type no longer has
     // if it has the value when it gets its config.
