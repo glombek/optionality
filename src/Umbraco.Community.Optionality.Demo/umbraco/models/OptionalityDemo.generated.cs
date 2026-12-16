@@ -121,6 +121,14 @@ namespace Umbraco.Cms.Web.Common.PublishedModels
 		public virtual global::Umbraco.Community.Optionality.PropertyEditors.Optional<global::Umbraco.Cms.Core.Models.Link> OptionalSingleLink => this.Value<global::Umbraco.Community.Optionality.PropertyEditors.Optional<global::Umbraco.Cms.Core.Models.Link>>(_publishedValueFallback, "optionalSingleLink");
 
 		///<summary>
+		/// Single Node Treepicker: Optionality wrapping "Single Node Treepicker".
+		///</summary>
+		[global::System.CodeDom.Compiler.GeneratedCodeAttribute("Umbraco.ModelsBuilder.Embedded", "18.0.2+26312a3")]
+		[global::System.Diagnostics.CodeAnalysis.MaybeNull]
+		[ImplementPropertyType("optionalSingleNodeTreepicker")]
+		public virtual global::Umbraco.Community.Optionality.PropertyEditors.Optional<global::Umbraco.Cms.Core.Models.PublishedContent.IPublishedContent> OptionalSingleNodeTreepicker => this.Value<global::Umbraco.Community.Optionality.PropertyEditors.Optional<global::Umbraco.Cms.Core.Models.PublishedContent.IPublishedContent>>(_publishedValueFallback, "optionalSingleNodeTreepicker");
+
+		///<summary>
 		/// Textarea: Optionality wrapping "Textarea".
 		///</summary>
 		[global::System.CodeDom.Compiler.GeneratedCodeAttribute("Umbraco.ModelsBuilder.Embedded", "18.0.2+26312a3")]

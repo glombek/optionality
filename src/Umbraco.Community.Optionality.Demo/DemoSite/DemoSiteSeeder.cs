@@ -18,10 +18,23 @@ namespace Umbraco.Community.Optionality.Demo.DemoSite;
 /// Creates the demo's schema and sample page on first run, so a fresh clone has something to try:
 /// an "Optional …" Data Type wrapping each of the common built-in editors, an "Optionality Demo"
 /// Document Type using them, its template, and a page with a mix of set, unset and empty values.
-/// Anything that already exists is left alone, so edits made in the backoffice survive restarts, and
-/// each piece (element type, Data Types, template) is looked up and reused, so a run that finds part
+/// Each piece (element type, Data Types, template) is looked up and reused, so a run that finds part
 /// of the schema missing only creates the missing parts.
 /// </summary>
+/// <remarks>
+/// <para>
+/// On every start it also brings an existing demo up to date: the "Optionality Demo" Document Type
+/// gets any demo properties it doesn't have (e.g. ones added to the demo since the database was
+/// made), and the demo page's pickers that have never had a value are filled in (see
+/// <see cref="SetPickerExamplesAsync"/>). The page is only published again if it was published
+/// with no unpublished changes; otherwise the pickers are only saved.
+/// </para>
+/// <para>
+/// Anything else that exists is left alone, so most edits made in the backoffice survive restarts.
+/// The exception is a demo property deleted from the Document Type, which is added back on the
+/// next start, as it can't be told apart from one that's new to the demo.
+/// </para>
+/// </remarks>
 public class DemoSiteSeeder(
     IRuntimeState runtimeState,
     IDataTypeService dataTypeService,
@@ -49,6 +62,7 @@ public class DemoSiteSeeder(
     private const string BlockListDataTypeName = "Optionality Demo Block List";
     private const string SingleLinkDataTypeName = "Single Link";
     private const string TreepickerDataTypeName = "Multinode Treepicker";
+    private const string SingleNodeTreepickerDataTypeName = "Single Node Treepicker";
 
     /// <summary>The demo's images, from <c>DemoSite/Media</c>: media name and file.</summary>
     private static readonly (string Name, string File)[] DemoImages =
@@ -70,6 +84,7 @@ public class DemoSiteSeeder(
         ("optionalMultiUrlPicker", "Multi URL Picker", "Multi URL Picker"),
         ("optionalSingleLink", "Single Link", SingleLinkDataTypeName),
         ("optionalMultinodeTreepicker", "Multinode Treepicker", TreepickerDataTypeName),
+        ("optionalSingleNodeTreepicker", "Single Node Treepicker", SingleNodeTreepickerDataTypeName),
         ("optionalRichText", "Rich Text", "Richtext editor"),
         ("optionalBlockList", "Block List", BlockListDataTypeName),
     ];
@@ -199,19 +214,26 @@ public class DemoSiteSeeder(
     private Task<IDataType> CreateInnerDataTypeAsync(string name) => name switch
     {
         SingleLinkDataTypeName => CreateSingleLinkDataTypeAsync(),
-        TreepickerDataTypeName => CreateTreepickerDataTypeAsync(),
+        TreepickerDataTypeName => CreateTreepickerDataTypeAsync(TreepickerDataTypeName, maxNumber: null),
+        SingleNodeTreepickerDataTypeName => CreateTreepickerDataTypeAsync(SingleNodeTreepickerDataTypeName, maxNumber: 1),
         _ => throw new InvalidOperationException($"The built-in '{name}' Data Type wasn't found."),
     };
 
-    private async Task<IDataType> CreateTreepickerDataTypeAsync()
+    private async Task<IDataType> CreateTreepickerDataTypeAsync(string name, int? maxNumber)
     {
+        var configuration = new Dictionary<string, object> { ["startNode"] = new Dictionary<string, object> { ["type"] = "content" } };
+        if (maxNumber is int max)
+        {
+            configuration["maxNumber"] = max;
+        }
+
         var dataType = new DataType(propertyEditors[UmbracoConstants.PropertyEditors.Aliases.MultiNodeTreePicker]!, configurationSerializer)
         {
-            Name = TreepickerDataTypeName,
+            Name = name,
             EditorUiAlias = "Umb.PropertyEditorUi.ContentPicker",
-            ConfigurationData = new Dictionary<string, object> { ["startNode"] = new Dictionary<string, object> { ["type"] = "content" } },
+            ConfigurationData = configuration,
         };
-        Check(await dataTypeService.CreateAsync(dataType, User), TreepickerDataTypeName);
+        Check(await dataTypeService.CreateAsync(dataType, User), name);
         return dataType;
     }
 
@@ -560,12 +582,16 @@ public class DemoSiteSeeder(
     /// </summary>
     private async Task SetPickerExamplesAsync(IContent home)
     {
-        string[] pickers = ["optionalMediaPicker", "optionalMultipleMediaPicker", "optionalSingleLink", "optionalMultinodeTreepicker"];
+        string[] pickers = ["optionalMediaPicker", "optionalMultipleMediaPicker", "optionalSingleLink", "optionalMultinodeTreepicker", "optionalSingleNodeTreepicker"];
         IContent page = contentService.GetById(home.Key)!;
         if (pickers.All(alias => !page.HasProperty(alias) || page.GetValue(alias) is not null))
         {
             return;
         }
+
+        // Only published again if what's published is the whole page: publishing a page with unpublished
+        // changes would publish those too, and an unpublished page would be published.
+        bool publish = page.Published && !page.Edited;
 
         IMedia[] images = EnsureDemoImages();
         IContent[] Children(int parentId, int take) =>
@@ -602,18 +628,37 @@ public class DemoSiteSeeder(
 
         // Set, with a picked image.
         Set("optionalMediaPicker", true, Media(images[0]));
-        // Set to nothing: an empty list, rather than null.
-        Set("optionalMultipleMediaPicker", true, null);
+        Set("optionalMultipleMediaPicker", true, Media(images));
         // A Multi URL Picker limited to one link is a Link, not a list.
         Set("optionalSingleLink", true, site is null
             ? null
             : new JsonArray(new JsonObject { ["name"] = site.Name, ["type"] = "document", ["unique"] = site.Key, ["udi"] = Udi.Create(UmbracoConstants.UdiEntityType.Document, site.Key).ToString() }));
         // Stored as a comma-separated list of UDIs.
         Set("optionalMultinodeTreepicker", true, string.Join(',', sitePages.Select(p => Udi.Create(UmbracoConstants.UdiEntityType.Document, p.Key).ToString())));
+        // A Multinode Treepicker limited to one item is an IPublishedContent, not a list.
+        Set("optionalSingleNodeTreepicker", true, sitePages.LastOrDefault() is { } picked ? Udi.Create(UmbracoConstants.UdiEntityType.Document, picked.Key).ToString() : string.Empty);
 
-        contentService.Save(page);
-        contentService.Publish(page, ["*"]);
-        logger.LogInformation("Set the Optionality demo page's pickers");
+        OperationResult saved = contentService.Save(page);
+        if (!saved.Success)
+        {
+            logger.LogWarning("Couldn't save the Optionality demo page's pickers: {Result}", saved.Result);
+            return;
+        }
+
+        if (!publish)
+        {
+            logger.LogInformation("Set the Optionality demo page's pickers, but didn't publish them, as the page has unpublished changes or isn't published");
+            return;
+        }
+
+        PublishResult published = contentService.Publish(page, ["*"]);
+        if (!published.Success)
+        {
+            logger.LogWarning("Saved the Optionality demo page's pickers, but couldn't publish them: {Result}", published.Result);
+            return;
+        }
+
+        logger.LogInformation("Set and published the Optionality demo page's pickers");
     }
 
     /// <summary>The demo's images, created in the media library's root if they're missing.</summary>
