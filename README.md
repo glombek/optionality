@@ -143,7 +143,9 @@ Existing values are kept as they were saved:
 
 ## Limitations
 
-This package is pre-release. Known gaps are tracked in the [roadmap](https://github.com/glombek/optionality/issues/16), including complex editors such as blocks and rich text ([#3](https://github.com/glombek/optionality/issues/3)).
+**Block editors don't work properly yet.** In the backoffice, editors can't add blocks to a wrapped Block Grid or to most wrapped Block Lists, because the block picker doesn't open ([#39](https://github.com/glombek/optionality/issues/39)). Don't wrap block editors until that's fixed.
+
+This package is pre-release. Other known gaps are tracked in the [roadmap](https://github.com/glombek/optionality/issues/16), including complex editors such as rich text ([#3](https://github.com/glombek/optionality/issues/3)).
 
 ## Run the demo
 
