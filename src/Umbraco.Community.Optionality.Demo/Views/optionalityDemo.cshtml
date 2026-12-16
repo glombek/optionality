@@ -163,7 +163,7 @@
         </tr>
         <tr>
             <td><code>Model.OptionalRadiobox ?? "Whole bean"</code><br /><span class="type">An <code>Optional&lt;string&gt;</code>: not set falls back, set to nothing is <code>null</code></span></td>
-            <td>@(Model.OptionalRadiobox ?? "Whole bean" ?? "null")</td>
+            <td>@((Model.OptionalRadiobox ?? "Whole bean") ?? "null")</td>
         </tr>
         <tr>
             <td><code>TagQuery.GetAllContentTags("coffee")</code><br /><span class="type">Umbraco's tag store: a wrapped Tags editor's tags are only recorded while "Has value" is on</span></td>

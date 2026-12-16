@@ -17,10 +17,21 @@ namespace Umbraco.Community.Optionality.Demo.DemoSite;
 /// Adds the list editors to the demo page, in its "Tags and lists" group: Tags, a Dropdown, a
 /// multiple Dropdown, a Checkbox list and a Radiobox, each wrapped in Optionality. The built-in
 /// Dropdown, Checkbox list and Radiobox Data Types have no options, so this creates its own, with
-/// coffee options, and a Tags Data Type with its own tag group. Runs after <see cref="DemoSiteSeeder"/>,
-/// and like it only creates what's missing, so it also adds these to a demo created before them, and
-/// leaves values changed in the backoffice alone.
+/// coffee options, and a Tags Data Type with its own tag group. Runs after <see cref="DemoSiteSeeder"/>.
 /// </summary>
+/// <remarks>
+/// <para>
+/// On every start it adds the demo properties the Document Type is missing, so an existing database
+/// (e.g. one made before these examples) gets them too, and gives the page's new properties their
+/// sample values. Properties that exist are left alone, as are their Data Types and values that have
+/// been set in the backoffice. The exception is a demo property deleted from the Document Type, which
+/// comes back on the next start, as it can't be told apart from one that's new to the demo.
+/// </para>
+/// <para>
+/// The page is only published again if it was published with no unpublished changes; otherwise the
+/// sample values are only saved, so drafts aren't published and an unpublished page stays unpublished.
+/// </para>
+/// </remarks>
 public class ListEditorsDemoSeeder(
     IRuntimeState runtimeState,
     IDataTypeService dataTypeService,
@@ -76,10 +87,10 @@ public class ListEditorsDemoSeeder(
 
         try
         {
-            Dictionary<string, Guid> wrapped = await AddPropertiesAsync(documentType);
+            await AddPropertiesAsync(documentType);
             if (contentService.GetRootContent().FirstOrDefault(c => c.ContentType.Alias == DemoSiteSeeder.DocumentTypeAlias) is { } page)
             {
-                SetValues(page, wrapped);
+                await SetValuesAsync(page);
             }
         }
         catch (Exception ex)
@@ -89,37 +100,99 @@ public class ListEditorsDemoSeeder(
         }
     }
 
-    /// <summary>Adds the properties the Document Type doesn't have yet, and gives each property's wrapped Data Type key.</summary>
-    private async Task<Dictionary<string, Guid>> AddPropertiesAsync(IContentType documentType)
+    /// <summary>
+    /// Adds the properties the Document Type doesn't have yet. Properties it already has are left
+    /// alone, even if they've been renamed or given another Data Type, and so are their Data Types.
+    /// </summary>
+    private async Task AddPropertiesAsync(IContentType documentType)
     {
-        IDataType[] existing = (await dataTypeService.GetAllAsync()).ToArray();
-        var wrapped = new Dictionary<string, Guid>();
-        bool added = false;
-        foreach ((string alias, string name, string innerName, _, _) in Properties)
+        var missing = Properties.Where(p => !documentType.PropertyTypeExists(p.Alias)).ToArray();
+        if (missing.Length == 0)
         {
-            IDataType inner = existing.FirstOrDefault(d => d.Name == innerName) ?? await CreateInnerDataTypeAsync(innerName);
-            wrapped[alias] = inner.Key;
-            if (documentType.PropertyTypeExists(alias))
+            return;
+        }
+
+        List<IDataType> existing = [.. await dataTypeService.GetAllAsync()];
+        var added = new List<string>();
+        foreach ((string alias, string name, string innerName, _, _) in missing)
+        {
+            if (await FindOrCreateInnerDataTypeAsync(innerName, existing) is not { } inner
+                || await FindOrCreateOptionalDataTypeAsync($"Optional {innerName}", inner, existing) is not { } optional)
             {
                 continue;
             }
 
-            string optionalName = $"Optional {innerName}";
-            IDataType optional = existing.FirstOrDefault(d => d.Name == optionalName) ?? await CreateOptionalDataTypeAsync(optionalName, inner);
             documentType.AddPropertyType(
-                new PropertyType(shortStringHelper, optional, alias) { Name = name, Description = $"Optionality wrapping \"{innerName}\"." },
+                new PropertyType(shortStringHelper, optional, alias) { Name = name, Description = $"Optionality wrapping \"{inner.Name}\"." },
                 GroupAlias,
                 GroupName);
-            added = true;
+            added.Add(alias);
         }
 
-        if (added)
+        if (added.Count > 0)
         {
             Check(await contentTypeService.UpdateAsync(documentType, User), "Document Type");
-            logger.LogInformation("Added the list editors to the Optionality demo Document Type");
+            logger.LogInformation("Added {Properties} to the Optionality demo Document Type", string.Join(", ", added));
+        }
+    }
+
+    /// <summary>
+    /// The Data Type to wrap: the one with the demo's name, if it uses the expected editor, or a new
+    /// one if there's none with that name. <c>null</c> (and a warning) if the name is used by a Data
+    /// Type with another editor.
+    /// </summary>
+    private async Task<IDataType?> FindOrCreateInnerDataTypeAsync(string name, List<IDataType> existing)
+    {
+        string editor = InnerDataTypes.Single(d => d.Name == name).Editor;
+        IDataType[] named = existing.Where(d => d.Name == name).ToArray();
+        if (named.FirstOrDefault(d => d.EditorAlias == editor) is { } found)
+        {
+            return found;
         }
 
-        return wrapped;
+        if (named.Length > 0)
+        {
+            logger.LogWarning(
+                "Didn't add the Optionality demo property wrapping \"{Name}\": a Data Type with that name uses {Editor}, not {Expected}",
+                name,
+                named[0].EditorAlias,
+                editor);
+            return null;
+        }
+
+        IDataType created = await CreateInnerDataTypeAsync(name);
+        existing.Add(created);
+        return created;
+    }
+
+    /// <summary>
+    /// The Optionality Data Type wrapping <paramref name="inner"/>: preferably the one named
+    /// <paramref name="name"/>, otherwise any that wraps it, otherwise a new one. <c>null</c> (and a
+    /// warning) if there's none and the name is used by a Data Type that wraps something else.
+    /// </summary>
+    private async Task<IDataType?> FindOrCreateOptionalDataTypeAsync(string name, IDataType inner, List<IDataType> existing)
+    {
+        IDataType[] wrapping = existing
+            .Where(d => d.ConfigurationObject is OptionalityConfiguration { InnerDataTypeKey: Guid key } && key == inner.Key)
+            .ToArray();
+        if ((wrapping.FirstOrDefault(d => d.Name == name) ?? wrapping.FirstOrDefault()) is { } found)
+        {
+            return found;
+        }
+
+        if (existing.Any(d => d.Name == name))
+        {
+            logger.LogWarning(
+                "Didn't add the Optionality demo property wrapping \"{Inner}\": the \"{Name}\" Data Type doesn't wrap it ({Key})",
+                inner.Name,
+                name,
+                inner.Key);
+            return null;
+        }
+
+        IDataType created = await CreateOptionalDataTypeAsync(name, inner);
+        existing.Add(created);
+        return created;
     }
 
     private async Task<IDataType> CreateInnerDataTypeAsync(string name)
@@ -147,8 +220,12 @@ public class ListEditorsDemoSeeder(
         return dataType;
     }
 
-    /// <summary>Sets the sample values of properties that have never had one, and publishes the page.</summary>
-    private void SetValues(IContent home, Dictionary<string, Guid> wrapped)
+    /// <summary>
+    /// Sets the sample values of properties that have never had one, if they still wrap a Data Type
+    /// with the demo's editor. The page is only published again if it was published with no
+    /// unpublished changes; otherwise the values are only saved.
+    /// </summary>
+    private async Task SetValuesAsync(IContent home)
     {
         IContent page = contentService.GetById(home.Key)!;
         var unset = Properties.Where(p => page.HasProperty(p.Alias) && page.GetValue(p.Alias) is null).ToArray();
@@ -157,16 +234,63 @@ public class ListEditorsDemoSeeder(
             return;
         }
 
-        foreach ((string alias, _, _, bool hasValue, string? value) in unset)
+        // Publishing a page with unpublished changes would publish those too, and an unpublished page would be published.
+        bool publish = page.Published && !page.Edited;
+
+        var set = new List<string>();
+        foreach ((string alias, _, string innerName, bool hasValue, string? value) in unset)
         {
             // Saved envelopes record the wrapped Data Type, as the backoffice saves them.
-            var envelope = new JsonObject { ["hasValue"] = hasValue, ["value"] = JsonValue.Create(value), ["dataType"] = wrapped[alias] };
+            IPropertyType propertyType = page.Properties[alias]!.PropertyType;
+            IDataType? optional = await dataTypeService.GetAsync(propertyType.DataTypeKey);
+            IDataType? inner = optional?.ConfigurationObject is OptionalityConfiguration { InnerDataTypeKey: Guid innerKey }
+                ? await dataTypeService.GetAsync(innerKey)
+                : null;
+            string editor = InnerDataTypes.Single(d => d.Name == innerName).Editor;
+            if (inner?.EditorAlias != editor)
+            {
+                logger.LogWarning(
+                    "Didn't set the Optionality demo page's {Alias}: its Data Type, \"{DataType}\", doesn't wrap a Data Type using {Editor}",
+                    alias,
+                    optional?.Name,
+                    editor);
+                continue;
+            }
+
+            var envelope = new JsonObject { ["hasValue"] = hasValue, ["value"] = JsonValue.Create(value), ["dataType"] = inner.Key };
             page.SetValue(alias, envelope.ToJsonString());
+            set.Add(alias);
         }
 
-        contentService.Save(page);
-        contentService.Publish(page, ["*"]);
-        logger.LogInformation("Set the Optionality demo page's list editors");
+        if (set.Count == 0)
+        {
+            return;
+        }
+
+        string properties = string.Join(", ", set);
+        OperationResult saved = contentService.Save(page);
+        if (!saved.Success)
+        {
+            logger.LogWarning("Couldn't save the Optionality demo page's {Properties}: {Result}", properties, saved.Result);
+            return;
+        }
+
+        if (!publish)
+        {
+            logger.LogInformation(
+                "Set the Optionality demo page's {Properties}, but didn't publish them, as the page has unpublished changes or isn't published",
+                properties);
+            return;
+        }
+
+        PublishResult published = contentService.Publish(page, ["*"]);
+        if (!published.Success)
+        {
+            logger.LogWarning("Saved the Optionality demo page's {Properties}, but couldn't publish them: {Result}", properties, published.Result);
+            return;
+        }
+
+        logger.LogInformation("Set and published the Optionality demo page's {Properties}", properties);
     }
 
     private static void Check<TStatus>(Attempt<TStatus> result, string what)

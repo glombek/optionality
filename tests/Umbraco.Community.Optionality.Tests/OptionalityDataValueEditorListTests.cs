@@ -15,8 +15,8 @@ using Xunit;
 namespace Umbraco.Community.Optionality.Tests;
 
 /// <summary>
-/// Wrapped Tags, Dropdown and Checkbox list, with Umbraco's own value editors: what the backoffice
-/// sends (an array of strings) is stored the way the wrapped editor stores it, read back for the
+/// Wrapped Tags, Dropdown, Checkbox list and Radiobox, with Umbraco's own value editors: what the backoffice
+/// sends (an array of strings, or a string for a Radiobox) is stored the way the wrapped editor stores it, read back for the
 /// editor, and, for Tags, reported to Umbraco's tag store with the wrapped Data Type's group and
 /// storage type, only while "Has value" is on.
 /// </summary>
@@ -88,6 +88,11 @@ public class OptionalityDataValueEditorListTests
             new CheckBoxListPropertyEditor(_valueEditorFactory, _ioHelper, Substitute.For<IConfigurationEditorJsonSerializer>()),
             new ValueListConfiguration { Items = ["Espresso", "Filter", "Cold brew"] });
 
+    private OptionalityDataValueEditor RadioboxEditor() =>
+        CreateEditor(
+            new RadioButtonsPropertyEditor(_valueEditorFactory, _ioHelper, Substitute.For<IConfigurationEditorJsonSerializer>()),
+            new ValueListConfiguration { Items = ["Whole bean", "Ground"] });
+
     /// <summary>What the Management API hands a value editor for the property: its JSON, read with Umbraco's serializer.</summary>
     private static ContentPropertyData EditorValue(string json) => new(Json.Deserialize<object>(json), Configuration);
 
@@ -148,6 +153,17 @@ public class OptionalityDataValueEditorListTests
     public void Tags_AreReadBackForTheEditor()
     {
         OptionalityDataValueEditor editor = TagsEditor();
+        object? stored = editor.FromEditor(EditorValue("""{"hasValue":true,"value":["espresso","single origin"]}"""), null);
+
+        var value = Assert.IsType<Dictionary<string, object?>>(ToEditor(editor, stored));
+        Assert.Equal(true, value["hasValue"]);
+        Assert.Equal(["espresso", "single origin"], Assert.IsAssignableFrom<IEnumerable<string>>(value["value"]));
+    }
+
+    [Fact]
+    public void Tags_StoredAsCsv_AreReadBackForTheEditor()
+    {
+        OptionalityDataValueEditor editor = TagsEditor(TagsStorageType.Csv);
         object? stored = editor.FromEditor(EditorValue("""{"hasValue":true,"value":["espresso","single origin"]}"""), null);
 
         var value = Assert.IsType<Dictionary<string, object?>>(ToEditor(editor, stored));
@@ -223,5 +239,35 @@ public class OptionalityDataValueEditorListTests
         Assert.Equal("""["Espresso","Cold brew"]""", Parse(stored)["value"]!.GetValue<string>());
         var value = Assert.IsType<Dictionary<string, object?>>(ToEditor(editor, stored));
         Assert.Equal(["Espresso", "Cold brew"], Assert.IsAssignableFrom<IEnumerable<string>>(value["value"]));
+    }
+
+    // Radiobox
+
+    [Fact]
+    public void Radiobox_StoresAndReadsBackTheSelectedOption()
+    {
+        OptionalityDataValueEditor editor = RadioboxEditor();
+        object? stored = editor.FromEditor(EditorValue("""{"hasValue":true,"value":"Ground"}"""), null);
+
+        JsonObject envelope = Parse(stored);
+        Assert.True(envelope["hasValue"]!.GetValue<bool>());
+        Assert.Equal("Ground", envelope["value"]!.GetValue<string>());
+        var value = Assert.IsType<Dictionary<string, object?>>(ToEditor(editor, stored));
+        Assert.Equal(true, value["hasValue"]);
+        Assert.Equal("Ground", value["value"]);
+    }
+
+    [Fact]
+    public void Radiobox_NotSet_KeepsTheOptionAsADraft()
+    {
+        OptionalityDataValueEditor editor = RadioboxEditor();
+        object? stored = editor.FromEditor(EditorValue("""{"hasValue":false,"value":"Whole bean"}"""), null);
+
+        JsonObject envelope = Parse(stored);
+        Assert.False(envelope["hasValue"]!.GetValue<bool>());
+        Assert.Equal("Whole bean", envelope["value"]!.GetValue<string>());
+        var value = Assert.IsType<Dictionary<string, object?>>(ToEditor(editor, stored));
+        Assert.Equal(false, value["hasValue"]);
+        Assert.Equal("Whole bean", value["value"]);
     }
 }
