@@ -108,7 +108,15 @@ public class OptionalityDataValueEditor : DataValueEditor, IDataValueReference, 
         {
             Variations = property.PropertyType.Variations,
         });
-        innerProperty.SetValue(storedInner, culture, segment);
+        try
+        {
+            innerProperty.SetValue(storedInner, culture, segment);
+        }
+        catch (InvalidOperationException)
+        {
+            // Saved under a different wrapped Data Type, and doesn't fit this one's storage type (see
+            // README "Changing the wrapped Data Type"), so the inner editor gets no value.
+        }
 
         return new Dictionary<string, object?>
         {

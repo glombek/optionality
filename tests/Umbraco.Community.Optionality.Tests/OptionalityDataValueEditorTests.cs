@@ -559,6 +559,24 @@ public class OptionalityDataValueEditorTests
         Assert.Null(value["value"]);
     }
 
+    [Theory]
+    [InlineData(ValueStorageType.Integer, true)]
+    [InlineData(ValueStorageType.Integer, false)]
+    [InlineData(ValueStorageType.Decimal, true)]
+    [InlineData(ValueStorageType.Date, true)]
+    public async Task ToEditor_AValueTheWrappedDataTypeCantStore_GivesTheEditorNoValue(ValueStorageType storageType, bool hasValue)
+    {
+        var editor = CreateEditor();
+        IDataType innerDataType = (await _dataTypeService.GetAsync(InnerKey))!;
+        innerDataType.DatabaseType.Returns(storageType);
+        Property property = await StoredPropertyAsync(hasValue ? Set("abc") : Unset("abc"), OuterKey);
+
+        var value = Assert.IsType<Dictionary<string, object?>>(editor.ToEditor(property));
+
+        Assert.Equal(hasValue, value["hasValue"]);
+        Assert.Null(value["value"]);
+    }
+
     [Fact]
     public async Task ToEditor_JsonValuedEditors_GetTheirValueAsTheJsonTextTheyStore()
     {

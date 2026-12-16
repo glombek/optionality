@@ -138,7 +138,7 @@ You can change an existing property's Data Type to an Optionality Data Type wrap
 You can change which Data Type an Optionality Data Type wraps, or change the wrapped Data Type itself, at any time. It takes effect straight away, without a restart, including the property's type in Razor. A new wrapped type can switch a property between `T?` and `Optional<T>` (see [Using the values in Razor](#using-the-values-in-razor)). With Models Builder's `InMemoryAuto` mode the generated models update too; with `SourceCodeAuto` or `SourceCodeManual`, regenerate the models (and rebuild) to pick up the new type.
 
 Existing values are kept as they were saved:
-- If a saved value can't be read by the new wrapped Data Type (e.g. text saved under a Textstring, now wrapped as a Numeric), the property is still set, but to nothing: the type's empty value (e.g. `""` or an empty list), or an `Optional<T>` whose `Value` is `null`. The failure is logged as a warning.
+- If a saved value can't be read by the new wrapped Data Type (e.g. text saved under a Textstring, now wrapped as a Numeric), the property is still set, but to nothing: the type's empty value (e.g. `""` or an empty list), or an `Optional<T>` whose `Value` is `null`. The failure is logged as a warning. In the backoffice, the wrapped editor is empty if the value doesn't fit how the new Data Type stores values, and saving the page replaces the old value.
 - If the wrapped Data Type is deleted, the property is an `Optional<object>` and reads as not set (`null`). In the backoffice, the property says the wrapped Data Type no longer exists, and the saved value is kept until another Data Type is picked.
 
 ## Limitations
