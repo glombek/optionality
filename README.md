@@ -14,10 +14,8 @@ In Razor, an Optionality property is `null` when it isn't set, so `??` falls bac
 
 ## Install
 
-It's a pre-release, so include pre-releases when you install it:
-
 ```sh
-dotnet add package Umbraco.Community.Optionality --prerelease
+dotnet add package Umbraco.Community.Optionality
 ```
 
 It supports Umbraco 18.
@@ -143,9 +141,11 @@ Existing values are kept as they were saved:
 
 ## Limitations
 
-**Block editors don't work properly yet.** In the backoffice, editors can't add blocks to a wrapped Block Grid or to most wrapped Block Lists, because the block picker doesn't open ([#39](https://github.com/glombek/optionality/issues/39)). Don't wrap block editors until that's fixed.
+- **Block List, Block Grid and Single Block aren't supported yet.** In the backoffice, editors can't add blocks to a wrapped Block Grid or to most wrapped Block Lists, because the block picker doesn't open ([#39](https://github.com/glombek/optionality/issues/39)). Don't wrap block editors until that's fixed. The Data Type's settings warn you if you pick one.
+- **Rich text** works, but blocks inside it haven't been tested ([#21](https://github.com/glombek/optionality/issues/21)).
+- **Segments** haven't been tested ([#4](https://github.com/glombek/optionality/issues/4)).
 
-This package is pre-release. Other known gaps are tracked in the [roadmap](https://github.com/glombek/optionality/issues/16), including complex editors such as rich text ([#3](https://github.com/glombek/optionality/issues/3)).
+The [roadmap](https://github.com/glombek/optionality/issues/16) tracks what's planned.
 
 ## Run the demo
 
