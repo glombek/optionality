@@ -4,6 +4,7 @@
 @using Umbraco.Cms.Core.Strings
 @using Umbraco.Community.Optionality.PropertyEditors
 @inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage<OptionalityDemo>
+@inject Umbraco.Cms.Core.PublishedCache.ITagQuery TagQuery
 @{
     Layout = null;
 
@@ -46,9 +47,22 @@
         BlockListItem { Content: OptionalityDemoBlock block } => block.Text ?? string.Empty,
         BlockListItem block => block.Content.ContentType.Alias,
         IHtmlEncodedString html => html.ToHtmlString() ?? string.Empty,
+        IEnumerable items when !items.Cast<object?>().Any() => "[] (empty list)",
         IEnumerable items => $"[{string.Join(", ", items.Cast<object?>().Select(Describe))}]",
         _ => value.ToString() ?? string.Empty,
     };
+}
+@{
+    // The list editors, from ListEditorsDemoSeeder.
+    rows =
+    [
+        .. rows,
+        Row.Of(nameof(Model.OptionalTags), Model.OptionalTags),
+        Row.Of(nameof(Model.OptionalDropdown), Model.OptionalDropdown),
+        Row.Of(nameof(Model.OptionalDropdownMultiple), Model.OptionalDropdownMultiple),
+        Row.Of(nameof(Model.OptionalCheckboxList), Model.OptionalCheckboxList),
+        Row.Of(nameof(Model.OptionalRadiobox), Model.OptionalRadiobox),
+    ];
 }
 <!doctype html>
 <html lang="en">
@@ -134,6 +148,26 @@
         <tr>
             <td><code>@@Model.OptionalTextarea</code><br /><span class="type">Writes nothing when not set</span></td>
             <td>"@Model.OptionalTextarea"</td>
+        </tr>
+        <tr>
+            <td><code>Model.OptionalDropdown ?? "Medium"</code><br /><span class="type">A <code>string?</code>: set to nothing is <code>""</code>, so only not set falls back</span></td>
+            <td>"@(Model.OptionalDropdown ?? "Medium")"</td>
+        </tr>
+        <tr>
+            <td><code>string.Join(", ", Model.OptionalTags ?? ["house blend"])</code><br /><span class="type">An <code>IEnumerable&lt;string&gt;</code>: set to nothing is an empty list, and not set is <code>null</code></span></td>
+            <td>@string.Join(", ", Model.OptionalTags ?? ["house blend"])</td>
+        </tr>
+        <tr>
+            <td><code>Model.OptionalCheckboxList?.Contains("Espresso")</code><br /><span class="type">A <code>bool?</code>: <code>null</code> when not set</span></td>
+            <td>@(Model.OptionalCheckboxList?.Contains("Espresso").ToString() ?? "null")</td>
+        </tr>
+        <tr>
+            <td><code>Model.OptionalRadiobox ?? "Whole bean"</code><br /><span class="type">An <code>Optional&lt;string&gt;</code>: not set falls back, set to nothing is <code>null</code></span></td>
+            <td>@(Model.OptionalRadiobox ?? "Whole bean" ?? "null")</td>
+        </tr>
+        <tr>
+            <td><code>TagQuery.GetAllContentTags("coffee")</code><br /><span class="type">Umbraco's tag store: a wrapped Tags editor's tags are only recorded while "Has value" is on</span></td>
+            <td>@(string.Join(", ", TagQuery.GetAllContentTags("coffee").Select(t => $"{t?.Text} ({t?.NodeCount})")) is { Length: > 0 } tags ? tags : "(none)")</td>
         </tr>
     </table>
 
