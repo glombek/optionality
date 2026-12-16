@@ -1,0 +1,70 @@
+﻿@using Umbraco.Cms.Core.Models.Blocks
+@using Umbraco.Community.Optionality.PropertyEditors
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage
+@{
+    Layout = null;
+    string[] aliases = ["blockListTwoTypes", "blockListInline", "blockGrid", "singleBlock"];
+}
+@functions {
+    // Not set is null. A Single Block is an Optional<T>, as it has no empty value.
+    private static string Describe(object? value) => value switch
+    {
+        null => "null",
+        Optional<BlockListItem> { Value: null } => "set to nothing",
+        Optional<BlockListItem> { Value: { } item } => Describe(item),
+        IEnumerable<IBlockReference<IPublishedElement, IPublishedElement>> blocks when !blocks.Any() => "set to nothing (no blocks)",
+        IEnumerable<IBlockReference<IPublishedElement, IPublishedElement>> blocks => string.Join("; ", blocks.Select(Describe)),
+        IBlockReference<IPublishedElement, IPublishedElement> block => $"{block.Content.ContentType.Alias}: "
+            + string.Join(", ", block.Content.Properties.Select(p => $"{p.Alias} = \"{p.GetValue()}\"")),
+        _ => value.ToString() ?? string.Empty,
+    };
+}
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@Model.Name</title>
+    <style>
+        body { font-family: system-ui, sans-serif; max-width: 60rem; margin: 2rem auto; padding: 0 1rem; color: #1b264f; }
+        table { border-collapse: collapse; width: 100%; }
+        th, td { text-align: left; padding: .5rem .75rem; border-bottom: 1px solid #e0e0e0; vertical-align: top; }
+        code { background: #f3f3f5; padding: .1rem .3rem; border-radius: 3px; }
+        .none { color: #888; font-style: italic; }
+        .type { color: #666; font-size: .85em; }
+    </style>
+</head>
+<body>
+    <h1>@Model.Name</h1>
+    <p>Block editors wrapped in Optionality. Each row lists the blocks in order, with their values.</p>
+    <table>
+        <thead>
+            <tr><th>Property</th><th>Set</th><th>Blocks</th></tr>
+        </thead>
+        <tbody>
+            @foreach (string alias in aliases)
+            {
+                object? value = Model.Value(alias);
+                <tr>
+                    <td>
+                        <code>@alias</code>
+                        <div class="type">@(Model.ContentType.GetPropertyType(alias)?.ModelClrType.Name)</div>
+                    </td>
+                    <td>@(value is not null)</td>
+                    <td>
+                        @if (value is null)
+                        {
+                            <span class="none">No value</span>
+                        }
+                        else
+                        {
+                            @Describe(value)
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    <p><a href="@(Model.Parent<IPublishedContent>()?.Url() ?? "/")">Back to the demo page</a></p>
+</body>
+</html>

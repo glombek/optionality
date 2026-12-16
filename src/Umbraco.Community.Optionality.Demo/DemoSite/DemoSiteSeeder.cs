@@ -39,10 +39,12 @@ public class DemoSiteSeeder(
     public const string VariantDocumentTypeAlias = "optionalityVariantDemo";
     public const string SiteHomeDocumentTypeAlias = "harbourHome";
     public const string SitePageDocumentTypeAlias = "harbourPage";
+    public const string BlocksDocumentTypeAlias = "optionalityBlocksDemo";
     private const string SecondCulture = "da-DK";
     private const string BlockElementTypeAlias = "optionalityDemoBlock";
     private const string BlockListDataTypeName = "Optionality Demo Block List";
     private const string SingleLinkDataTypeName = "Single Link";
+    private const string QuoteElementTypeAlias = "optionalityDemoQuote";
 
     /// <summary>The wrapped editors: property alias and name, and the built-in Data Type to wrap.</summary>
     private static readonly (string Alias, string Name, string InnerDataType)[] Properties =
@@ -104,6 +106,12 @@ public class DemoSiteSeeder(
             if (home is not null && contentService.Count(SiteHomeDocumentTypeAlias) == 0)
             {
                 await CreateSitePagesAsync(home, siteHomeType, sitePageType);
+            }
+
+            IContentType blocksType = contentTypeService.Get(BlocksDocumentTypeAlias) ?? await CreateBlocksSchemaAsync(documentType);
+            if (home is not null && contentService.Count(BlocksDocumentTypeAlias) == 0)
+            {
+                await CreateBlocksPageAsync(home, blocksType);
             }
         }
         catch (Exception ex)
@@ -490,6 +498,172 @@ public class DemoSiteSeeder(
         home.SetValue("headerButton", new JsonArray(new JsonObject { ["name"] = "Order online", ["type"] = "document", ["unique"] = order.Key, ["udi"] = Udi.Create(UmbracoConstants.UdiEntityType.Document, order.Key).ToString() }).ToJsonString());
         Publish(home);
         logger.LogInformation("Created the example site");
+    }
+
+    /// <summary>The block editors on the blocks page: property alias and name, the Data Type to wrap, and its editor and settings.</summary>
+    private static (string Alias, string Name, string DataType, string EditorAlias, string EditorUiAlias, Func<Guid, Guid, Dictionary<string, object>> Configuration)[] BlockEditors =>
+    [
+        ("blockListTwoTypes", "Block List (two block types)", "Optionality Demo Block List (two block types)",
+            UmbracoConstants.PropertyEditors.Aliases.BlockList, "Umb.PropertyEditorUi.BlockList",
+            (text, quote) => new() { ["blocks"] = new[] { BlockType(text, "${ text }"), BlockType(quote, "${ quote }") } }),
+        ("blockListInline", "Block List (inline editing)", "Optionality Demo Block List (inline editing)",
+            UmbracoConstants.PropertyEditors.Aliases.BlockList, "Umb.PropertyEditorUi.BlockList",
+            (text, quote) => new() { ["blocks"] = new[] { BlockType(text, "${ text }"), BlockType(quote, "${ quote }") }, ["useInlineEditingAsDefault"] = true }),
+        ("blockGrid", "Block Grid", "Optionality Demo Block Grid",
+            UmbracoConstants.PropertyEditors.Aliases.BlockGrid, "Umb.PropertyEditorUi.BlockGrid",
+            (text, quote) => new()
+            {
+                ["blocks"] = new[] { GridBlockType(text, "${ text }"), GridBlockType(quote, "${ quote }") },
+                ["gridColumns"] = 12,
+            }),
+        ("singleBlock", "Single Block", "Optionality Demo Single Block",
+            UmbracoConstants.PropertyEditors.Aliases.SingleBlock, "Umb.PropertyEditorUi.BlockSingle",
+            (_, quote) => new() { ["blocks"] = new[] { BlockType(quote, "${ quote }") } }),
+    ];
+
+    private static Dictionary<string, object> BlockType(Guid elementKey, string label) =>
+        new() { ["contentElementTypeKey"] = elementKey, ["label"] = label };
+
+    private static Dictionary<string, object> GridBlockType(Guid elementKey, string label) =>
+        new() { ["contentElementTypeKey"] = elementKey, ["label"] = label, ["allowAtRoot"] = true, ["allowInAreas"] = true };
+
+    /// <summary>
+    /// A Document Type, allowed under the demo page, with a wrapped Block List of each kind, a Block
+    /// Grid and a Single Block. A quote block has a mandatory field and one with a pattern, to try validation.
+    /// </summary>
+    private async Task<IContentType> CreateBlocksSchemaAsync(IContentType parentType)
+    {
+        IDataType[] dataTypes = (await dataTypeService.GetAllAsync()).ToArray();
+        IContentType text = contentTypeService.Get(BlockElementTypeAlias) ?? await CreateBlockElementTypeAsync(dataTypes);
+        IContentType quote = contentTypeService.Get(QuoteElementTypeAlias) ?? await CreateQuoteElementTypeAsync(dataTypes);
+
+        ITemplate template = await templateService.GetAsync(BlocksDocumentTypeAlias)
+            ?? await CreateTemplateAsync("Optionality Blocks Demo", BlocksDocumentTypeAlias);
+        var blocksType = new ContentType(shortStringHelper, UmbracoConstants.System.Root)
+        {
+            Alias = BlocksDocumentTypeAlias,
+            Name = "Optionality Blocks Demo",
+            Icon = "icon-brick",
+            Description = "Block editors wrapped in Optionality.",
+        };
+        foreach ((string alias, string name, string dataTypeName, string editorAlias, string editorUiAlias, var configuration) in BlockEditors)
+        {
+            IDataType inner = dataTypes.FirstOrDefault(d => d.Name == dataTypeName)
+                ?? await CreateDataTypeAsync(dataTypeName, editorAlias, editorUiAlias, configuration(text.Key, quote.Key));
+            string optionalName = $"Optional {dataTypeName}";
+            IDataType optional = dataTypes.FirstOrDefault(d => d.Name == optionalName)
+                ?? await CreateOptionalDataTypeAsync(optionalName, inner);
+            blocksType.AddPropertyType(
+                new PropertyType(shortStringHelper, optional, alias) { Name = name, Description = $"Optionality wrapping \"{dataTypeName}\"." },
+                "content",
+                "Content");
+        }
+
+        blocksType.AllowedTemplates = [template];
+        blocksType.SetDefaultTemplate(template);
+        Check(await contentTypeService.CreateAsync(blocksType, User), "blocks Document Type");
+
+        IContentType parent = contentTypeService.Get(parentType.Key)!;
+        parent.AllowedContentTypes = [.. parent.AllowedContentTypes ?? [], new ContentTypeSort(blocksType.Key, 0, blocksType.Alias)];
+        Check(await contentTypeService.UpdateAsync(parent, User), "Document Type");
+        logger.LogInformation("Created the Optionality blocks demo Document Type");
+        return blocksType;
+    }
+
+    private async Task<IContentType> CreateQuoteElementTypeAsync(IDataType[] dataTypes)
+    {
+        IDataType textstring = dataTypes.First(d => d.Name == "Textstring");
+        var element = new ContentType(shortStringHelper, UmbracoConstants.System.Root)
+        {
+            Alias = QuoteElementTypeAlias,
+            Name = "Optionality Demo Quote",
+            Icon = "icon-quote",
+            IsElement = true,
+        };
+        element.AddPropertyType(new PropertyType(shortStringHelper, textstring, "quote") { Name = "Quote", Mandatory = true }, "content", "Content");
+        element.AddPropertyType(
+            new PropertyType(shortStringHelper, textstring, "author")
+            {
+                Name = "Author",
+                ValidationRegExp = "^[A-Z].*",
+                ValidationRegExpMessage = "Start the author's name with a capital letter.",
+            },
+            "content",
+            "Content");
+        Check(await contentTypeService.CreateAsync(element, User), "quote element type");
+        return element;
+    }
+
+    private async Task<IDataType> CreateDataTypeAsync(string name, string editorAlias, string editorUiAlias, Dictionary<string, object> configuration)
+    {
+        var dataType = new DataType(propertyEditors[editorAlias]!, configurationSerializer)
+        {
+            Name = name,
+            EditorUiAlias = editorUiAlias,
+            ConfigurationData = configuration,
+        };
+        Check(await dataTypeService.CreateAsync(dataType, User), name);
+        return dataType;
+    }
+
+    /// <summary>A page under the demo page with one block in each wrapped block editor.</summary>
+    private async Task CreateBlocksPageAsync(IContent home, IContentType blocksType)
+    {
+        Guid textKey = contentTypeService.Get(BlockElementTypeAlias)!.Key;
+        Guid quoteKey = contentTypeService.Get(QuoteElementTypeAlias)!.Key;
+        IContent page = contentService.Create("Blocks demo", home.Id, blocksType);
+        foreach (IPropertyType propertyType in blocksType.PropertyTypes)
+        {
+            IDataType? optional = await dataTypeService.GetAsync(propertyType.DataTypeKey);
+            if (optional?.ConfigurationObject is not OptionalityConfiguration { InnerDataTypeKey: Guid innerKey }
+                || await dataTypeService.GetAsync(innerKey) is not { } inner)
+            {
+                continue;
+            }
+
+            JsonObject value = propertyType.Alias switch
+            {
+                "blockListTwoTypes" => BlockValue(inner.EditorAlias, Text(textKey, "A text block"), Quote(quoteKey, "A quote block", "Ada")),
+                "blockListInline" => BlockValue(inner.EditorAlias, Text(textKey, "An inline text block"), Quote(quoteKey, "An inline quote block", "Grace")),
+                "blockGrid" => BlockValue(inner.EditorAlias, Text(textKey, "A text block in a grid"), Quote(quoteKey, "A quote block in a grid", "Hedy")),
+                _ => BlockValue(inner.EditorAlias, Quote(quoteKey, "A single quote block", "Joan")),
+            };
+            page.SetValue(propertyType.Alias, Envelope(true, value, innerKey));
+        }
+
+        contentService.Save(page);
+        contentService.Publish(page, ["*"]);
+        logger.LogInformation("Created the Optionality blocks demo page");
+
+        static JsonObject Text(Guid elementKey, string text) => Element(elementKey, new JsonObject { ["alias"] = "text", ["value"] = text });
+
+        static JsonObject Quote(Guid elementKey, string quote, string author) => Element(
+            elementKey,
+            new JsonObject { ["alias"] = "quote", ["value"] = quote },
+            new JsonObject { ["alias"] = "author", ["value"] = author });
+
+        static JsonObject Element(Guid elementKey, params JsonObject[] values) => new()
+        {
+            ["key"] = Guid.NewGuid(),
+            ["contentTypeKey"] = elementKey,
+            ["values"] = new JsonArray(values),
+        };
+    }
+
+    /// <summary>A block editor's value holding the given blocks, in its own layout.</summary>
+    private static JsonObject BlockValue(string editorAlias, params JsonObject[] blocks)
+    {
+        JsonNode Layout(JsonObject block) => editorAlias == UmbracoConstants.PropertyEditors.Aliases.BlockGrid
+            ? new JsonObject { ["contentKey"] = block["key"]!.DeepClone(), ["columnSpan"] = 12, ["rowSpan"] = 1, ["areas"] = new JsonArray() }
+            : new JsonObject { ["contentKey"] = block["key"]!.DeepClone() };
+
+        return new JsonObject
+        {
+            ["layout"] = new JsonObject { [editorAlias] = new JsonArray(blocks.Select(Layout).ToArray()) },
+            ["contentData"] = new JsonArray(blocks.Select(b => (JsonNode)b.DeepClone()).ToArray()),
+            ["settingsData"] = new JsonArray(),
+            ["expose"] = new JsonArray(blocks.Select(b => (JsonNode)new JsonObject { ["contentKey"] = b["key"]!.DeepClone(), ["culture"] = null, ["segment"] = null }).ToArray()),
+        };
     }
 
     private static string Envelope(bool hasValue, object? value, Guid? innerDataTypeKey)
