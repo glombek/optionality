@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Umbraco.Cms.Core;
 using Umbraco.Cms.Core.Events;
+using Umbraco.Cms.Core.IO;
 using Umbraco.Cms.Core.Models;
 using Umbraco.Cms.Core.Notifications;
 using Umbraco.Cms.Core.PropertyEditors;
@@ -26,6 +27,10 @@ public class DemoSiteSeeder(
     IDataTypeService dataTypeService,
     IContentTypeService contentTypeService,
     IContentService contentService,
+    IMediaService mediaService,
+    MediaFileManager mediaFileManager,
+    MediaUrlGeneratorCollection mediaUrlGenerators,
+    IContentTypeBaseServiceProvider contentTypeBaseServiceProvider,
     ITemplateService templateService,
     ILanguageService languageService,
     PropertyEditorCollection propertyEditors,
@@ -43,6 +48,14 @@ public class DemoSiteSeeder(
     private const string BlockElementTypeAlias = "optionalityDemoBlock";
     private const string BlockListDataTypeName = "Optionality Demo Block List";
     private const string SingleLinkDataTypeName = "Single Link";
+    private const string TreepickerDataTypeName = "Multinode Treepicker";
+
+    /// <summary>The demo's images, from <c>DemoSite/Media</c>: media name and file.</summary>
+    private static readonly (string Name, string File)[] DemoImages =
+    [
+        ("Harbour", "harbour.jpg"),
+        ("Coffee", "coffee.jpg"),
+    ];
 
     /// <summary>The wrapped editors: property alias and name, and the built-in Data Type to wrap.</summary>
     private static readonly (string Alias, string Name, string InnerDataType)[] Properties =
@@ -53,7 +66,10 @@ public class DemoSiteSeeder(
         ("optionalInteger", "Integer", "Numeric"),
         ("optionalContentPicker", "Content Picker", "Content Picker"),
         ("optionalMediaPicker", "Media Picker", "Media Picker"),
+        ("optionalMultipleMediaPicker", "Multiple Media Picker", "Multiple Media Picker"),
         ("optionalMultiUrlPicker", "Multi URL Picker", "Multi URL Picker"),
+        ("optionalSingleLink", "Single Link", SingleLinkDataTypeName),
+        ("optionalMultinodeTreepicker", "Multinode Treepicker", TreepickerDataTypeName),
         ("optionalRichText", "Rich Text", "Richtext editor"),
         ("optionalBlockList", "Block List", BlockListDataTypeName),
     ];
@@ -81,7 +97,9 @@ public class DemoSiteSeeder(
 
         try
         {
-            IContentType documentType = contentTypeService.Get(DocumentTypeAlias) ?? await CreateSchemaAsync();
+            IContentType documentType = contentTypeService.Get(DocumentTypeAlias) is { } existingType
+                ? await AddMissingPropertiesAsync(existingType)
+                : await CreateSchemaAsync();
             if (!contentService.GetRootContent().Any())
             {
                 await CreateSamplePageAsync(documentType);
@@ -104,6 +122,11 @@ public class DemoSiteSeeder(
             if (home is not null && contentService.Count(SiteHomeDocumentTypeAlias) == 0)
             {
                 await CreateSitePagesAsync(home, siteHomeType, sitePageType);
+            }
+
+            if (home is not null)
+            {
+                await SetPickerExamplesAsync(home);
             }
         }
         catch (Exception ex)
@@ -134,10 +157,34 @@ public class DemoSiteSeeder(
             Description = "Each property wraps a built-in editor in Optionality.",
         };
 
-        foreach ((string alias, string name, string innerName) in Properties)
+        await AddPropertiesAsync(documentType, existing);
+
+        documentType.AllowedTemplates = [template];
+        documentType.SetDefaultTemplate(template);
+        Check(await contentTypeService.CreateAsync(documentType, User), "Document Type");
+        logger.LogInformation("Created the Optionality demo Document Type");
+        return documentType;
+    }
+
+    /// <summary>Adds the demo properties the Document Type doesn't have yet, e.g. ones added to the demo since it was created.</summary>
+    private async Task<IContentType> AddMissingPropertiesAsync(IContentType documentType)
+    {
+        if (Properties.All(p => documentType.PropertyTypeExists(p.Alias)))
         {
-            IDataType inner = existing.FirstOrDefault(d => d.Name == innerName)
-                ?? throw new InvalidOperationException($"The built-in '{innerName}' Data Type wasn't found.");
+            return documentType;
+        }
+
+        await AddPropertiesAsync(documentType, (await dataTypeService.GetAllAsync()).ToArray());
+        Check(await contentTypeService.UpdateAsync(documentType, User), "Document Type");
+        logger.LogInformation("Added the new properties to the Optionality demo Document Type");
+        return documentType;
+    }
+
+    private async Task AddPropertiesAsync(IContentType documentType, IDataType[] existing)
+    {
+        foreach ((string alias, string name, string innerName) in Properties.Where(p => !documentType.PropertyTypeExists(p.Alias)))
+        {
+            IDataType inner = existing.FirstOrDefault(d => d.Name == innerName) ?? await CreateInnerDataTypeAsync(innerName);
             string optionalName = $"Optional {innerName}";
             IDataType optional = existing.FirstOrDefault(d => d.Name == optionalName)
                 ?? await CreateOptionalDataTypeAsync(optionalName, inner);
@@ -146,12 +193,26 @@ public class DemoSiteSeeder(
                 "content",
                 "Content");
         }
+    }
 
-        documentType.AllowedTemplates = [template];
-        documentType.SetDefaultTemplate(template);
-        Check(await contentTypeService.CreateAsync(documentType, User), "Document Type");
-        logger.LogInformation("Created the Optionality demo Document Type");
-        return documentType;
+    /// <summary>The Data Types the demo wraps that aren't built in.</summary>
+    private Task<IDataType> CreateInnerDataTypeAsync(string name) => name switch
+    {
+        SingleLinkDataTypeName => CreateSingleLinkDataTypeAsync(),
+        TreepickerDataTypeName => CreateTreepickerDataTypeAsync(),
+        _ => throw new InvalidOperationException($"The built-in '{name}' Data Type wasn't found."),
+    };
+
+    private async Task<IDataType> CreateTreepickerDataTypeAsync()
+    {
+        var dataType = new DataType(propertyEditors[UmbracoConstants.PropertyEditors.Aliases.MultiNodeTreePicker]!, configurationSerializer)
+        {
+            Name = TreepickerDataTypeName,
+            EditorUiAlias = "Umb.PropertyEditorUi.ContentPicker",
+            ConfigurationData = new Dictionary<string, object> { ["startNode"] = new Dictionary<string, object> { ["type"] = "content" } },
+        };
+        Check(await dataTypeService.CreateAsync(dataType, User), TreepickerDataTypeName);
+        return dataType;
     }
 
     private async Task<IDataType> CreateOptionalDataTypeAsync(string name, IDataType inner)
@@ -257,7 +318,7 @@ public class DemoSiteSeeder(
             ["settingsData"] = new JsonArray(),
             ["expose"] = new JsonArray(new JsonObject { ["contentKey"] = blockKey, ["culture"] = null, ["segment"] = null }),
         });
-        // The media picker is left unset: there's no media in a fresh install.
+        // The pickers are filled in by SetPickerExamplesAsync, once there's media and more pages to pick.
 
         contentService.Save(page);
 
@@ -490,6 +551,86 @@ public class DemoSiteSeeder(
         home.SetValue("headerButton", new JsonArray(new JsonObject { ["name"] = "Order online", ["type"] = "document", ["unique"] = order.Key, ["udi"] = Udi.Create(UmbracoConstants.UdiEntityType.Document, order.Key).ToString() }).ToJsonString());
         Publish(home);
         logger.LogInformation("Created the example site");
+    }
+
+    /// <summary>
+    /// Fills in the demo page's pickers, which need media and other pages to pick. Only properties that
+    /// have never had a value are set, so this also fills in pickers added to the demo since it was
+    /// created, and leaves any changed in the backoffice alone.
+    /// </summary>
+    private async Task SetPickerExamplesAsync(IContent home)
+    {
+        string[] pickers = ["optionalMediaPicker", "optionalMultipleMediaPicker", "optionalSingleLink", "optionalMultinodeTreepicker"];
+        IContent page = contentService.GetById(home.Key)!;
+        if (pickers.All(alias => !page.HasProperty(alias) || page.GetValue(alias) is not null))
+        {
+            return;
+        }
+
+        IMedia[] images = EnsureDemoImages();
+        IContent? site = contentService.GetPagedChildren(page.Id, 0, 10, out _).FirstOrDefault(c => c.ContentType.Alias == SiteHomeDocumentTypeAlias);
+        IContent[] sitePages = site is null ? [] : contentService.GetPagedChildren(site.Id, 0, 2, out _).ToArray();
+
+        var wrapped = new Dictionary<string, Guid>();
+        foreach (IPropertyType propertyType in contentTypeService.Get(page.ContentType.Key)!.CompositionPropertyTypes)
+        {
+            if ((await dataTypeService.GetAsync(propertyType.DataTypeKey))?.ConfigurationObject is OptionalityConfiguration { InnerDataTypeKey: Guid innerKey })
+            {
+                wrapped[propertyType.Alias] = innerKey;
+            }
+        }
+
+        void Set(string alias, bool hasValue, object? value)
+        {
+            if (page.HasProperty(alias) && page.GetValue(alias) is null)
+            {
+                page.SetValue(alias, Envelope(hasValue, value, wrapped.TryGetValue(alias, out Guid key) ? key : null));
+            }
+        }
+
+        // The Media Picker's stored value: one entry per picked item, each with its own key.
+        static JsonArray Media(params IMedia[] media) => new([.. media.Select(m => (JsonNode)new JsonObject
+        {
+            ["key"] = Guid.NewGuid(),
+            ["mediaKey"] = m.Key,
+            ["mediaTypeAlias"] = m.ContentType.Alias,
+            ["crops"] = new JsonArray(),
+            ["focalPoint"] = null,
+        })]);
+
+        // Set, with a picked image.
+        Set("optionalMediaPicker", true, Media(images[0]));
+        // Set to nothing: an empty list, rather than null.
+        Set("optionalMultipleMediaPicker", true, null);
+        // A Multi URL Picker limited to one link is a Link, not a list.
+        Set("optionalSingleLink", true, site is null
+            ? null
+            : new JsonArray(new JsonObject { ["name"] = site.Name, ["type"] = "document", ["unique"] = site.Key, ["udi"] = Udi.Create(UmbracoConstants.UdiEntityType.Document, site.Key).ToString() }));
+        // Stored as a comma-separated list of UDIs.
+        Set("optionalMultinodeTreepicker", true, string.Join(',', sitePages.Select(p => Udi.Create(UmbracoConstants.UdiEntityType.Document, p.Key).ToString())));
+
+        contentService.Save(page);
+        contentService.Publish(page, ["*"]);
+        logger.LogInformation("Set the Optionality demo page's pickers");
+    }
+
+    /// <summary>The demo's images, created in the media library's root if they're missing.</summary>
+    private IMedia[] EnsureDemoImages()
+    {
+        IMedia[] root = mediaService.GetRootMedia().ToArray();
+        return DemoImages.Select(image => root.FirstOrDefault(m => m.Name == image.Name) ?? CreateImage(image.Name, image.File)).ToArray();
+    }
+
+    private IMedia CreateImage(string name, string file)
+    {
+        IMedia media = mediaService.CreateMedia(name, UmbracoConstants.System.Root, UmbracoConstants.Conventions.MediaTypes.Image);
+        using (FileStream stream = System.IO.File.OpenRead(Path.Combine(environment.ContentRootPath, "DemoSite", "Media", file)))
+        {
+            media.SetValue(mediaFileManager, mediaUrlGenerators, shortStringHelper, contentTypeBaseServiceProvider, UmbracoConstants.Conventions.Media.File, file, stream);
+        }
+
+        mediaService.Save(media);
+        return media;
     }
 
     private static string Envelope(bool hasValue, object? value, Guid? innerDataTypeKey)
