@@ -506,6 +506,71 @@ public class OptionalityValueConverterTests
         public object GetEmptyValue(IPublishedPropertyType wrapped, Type type) => throw new NotSupportedException();
     }
 
+    /// <summary>Asks at each level until one answers, as Umbraco's <c>PublishedProperty.HasValue</c> does.</summary>
+    private bool HasValue(object? source, bool innerExists = true, bool alwaysReturnOptional = false)
+    {
+        var (converter, outer) = Create(innerExists, alwaysReturnOptional);
+        if (converter.IsValue(source, PropertyValueLevel.Source) is bool fromSource)
+        {
+            return fromSource;
+        }
+
+        object? inter = converter.ConvertSourceToIntermediate(_owner, outer, source, false);
+        if (converter.IsValue(inter, PropertyValueLevel.Inter) is bool fromInter)
+        {
+            return fromInter;
+        }
+
+        object? value = converter.ConvertIntermediateToObject(_owner, outer, PropertyCacheLevel.Element, inter, false);
+        return converter.IsValue(value, PropertyValueLevel.Object) ?? false;
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("""{"hasValue":false}""")]
+    [InlineData("""{"hasValue":false,"value":"draft"}""")]
+    public void HasValue_IsFalse_WhenNotSet(string? source)
+    {
+        Assert.False(HasValue(source));
+        Assert.False(HasValue(source, alwaysReturnOptional: true));
+        Assert.Equal(0, _innerConverter.SourceCalls);
+    }
+
+    [Theory]
+    [InlineData(typeof(string))]
+    [InlineData(typeof(bool))]
+    [InlineData(typeof(int))]
+    [InlineData(typeof(IEnumerable<Link>))]
+    [InlineData(typeof(Link))]
+    [InlineData(typeof(DateTime))]
+    public void HasValue_IsTrue_WhenSetToNothing(Type wrapped)
+    {
+        _innerConverter.ValueType = wrapped;
+
+        Assert.True(HasValue("""{"hasValue":true}"""));
+        Assert.True(HasValue("""{"hasValue":true,"value":null}"""));
+        Assert.True(HasValue("""{"hasValue":true}""", alwaysReturnOptional: true));
+    }
+
+    [Theory]
+    [InlineData("""{"hasValue":true,"value":"hello"}""")]
+    [InlineData("""{"hasValue":true,"value":"throw"}""")]
+    // Saved before the switch to Optionality.
+    [InlineData("Some text")]
+    [InlineData(0)]
+    public void HasValue_IsTrue_WhenSet(object source)
+    {
+        Assert.True(HasValue(source));
+    }
+
+    [Fact]
+    public void HasValue_IsFalse_WhenTheWrappedDataTypeIsMissing()
+    {
+        Assert.False(HasValue("""{"hasValue":true,"value":"hello"}""", innerExists: false));
+    }
+
     // Content Delivery API. The fake wrapped converter has no Delivery API conversion of its own, so
     // Umbraco uses its Razor value and type, as it does for such converters.
 

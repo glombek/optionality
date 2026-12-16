@@ -45,6 +45,18 @@ public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryAp
     public override bool IsConverter(IPublishedPropertyType propertyType) =>
         propertyType.EditorAlias == Constants.PropertyEditors.OptionalityAlias;
 
+    /// <summary>Whether the property is set, which decides whether Umbraco's fallbacks run. Set to nothing is still a value.</summary>
+    public override bool? IsValue(object? value, PropertyValueLevel level) => level switch
+    {
+        // Left to the next level, where the stored value has been parsed and cached.
+        PropertyValueLevel.Source => null,
+
+        // A set value is left to the next level, as it still reads as not set when its wrapped Data Type is missing.
+        PropertyValueLevel.Inter => value is OptionalityEnvelope { HasValue: true } ? null : false,
+        PropertyValueLevel.Object => value is not null,
+        _ => base.IsValue(value, level),
+    };
+
     // The wrapped Data Type is read through an inner published property type, made by Umbraco's own
     // factory as if the property used the wrapped Data Type directly. Its value type, cache level and
     // conversions are the wrapped Data Type's, with Umbraco's own choice of converter (e.g. a specific
