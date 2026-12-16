@@ -13,7 +13,8 @@ namespace Umbraco.Community.Optionality.EmptyValues;
 /// Register one with <c>builder.OptionalityEmptyValueProviders().Append&lt;MyProvider&gt;()</c> in a
 /// composer: to give a type an empty value its converter doesn't, or to take away one that could be
 /// mistaken for a real value (such as <c>DateTime.MinValue</c>). Match on the type, or on the wrapped
-/// property type's editor or Data Type. The first provider with an answer is used. Changing which types have an empty value changes properties' types, so models
+/// property type's editor or Data Type. The first provider with an answer is used, and the built-in
+/// one is asked last. Changing which types have an empty value changes properties' types, so models
 /// need regenerating.
 /// </remarks>
 public interface IOptionalityEmptyValueProvider

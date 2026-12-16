@@ -4,7 +4,7 @@ using Umbraco.Cms.Core.Models.PublishedContent;
 
 namespace Umbraco.Community.Optionality.EmptyValues;
 
-/// <summary>The registered <see cref="IOptionalityEmptyValueProvider"/>s, in order.</summary>
+/// <summary>The registered <see cref="IOptionalityEmptyValueProvider"/>s, in order, with <see cref="BuiltInEmptyValueProvider"/> last.</summary>
 public class OptionalityEmptyValueProviderCollection(Func<IEnumerable<IOptionalityEmptyValueProvider>> items)
     : BuilderCollectionBase<IOptionalityEmptyValueProvider>(items)
 {
@@ -27,6 +27,10 @@ public class OptionalityEmptyValueProviderCollectionBuilder
     : OrderedCollectionBuilderBase<OptionalityEmptyValueProviderCollectionBuilder, OptionalityEmptyValueProviderCollection, IOptionalityEmptyValueProvider>
 {
     protected override OptionalityEmptyValueProviderCollectionBuilder This => this;
+
+    // The built-in provider goes last, so a site's providers override it whichever composer runs first.
+    protected override IEnumerable<Type> GetRegisteringTypes(IEnumerable<Type> types) =>
+        types.OrderBy(type => type == typeof(BuiltInEmptyValueProvider));
 }
 
 public static class OptionalityEmptyValueProviderBuilderExtensions

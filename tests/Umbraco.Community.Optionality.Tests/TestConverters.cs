@@ -20,7 +20,7 @@ internal static class TestConverters
             contentTypeFactory,
             NullLogger<OptionalityValueConverter>.Instance,
             new EditorEmptyValues(
-                new OptionalityEmptyValueProviderCollection(() => [new BuiltInEmptyValueProvider(), .. providers]),
+                new OptionalityEmptyValueProviderCollection(() => [.. providers, new BuiltInEmptyValueProvider()]),
                 NullLogger<EditorEmptyValues>.Instance),
             Options.Create(new OptionalitySettings { AlwaysReturnOptional = alwaysReturnOptional }));
 }
