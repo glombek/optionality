@@ -126,8 +126,10 @@ export class OptionalityPropertyEditorElement extends UmbLitElement implements U
     this._problem = undefined;
 
     element.manifest = manifest;
-    element.config = new UmbPropertyEditorConfigCollection(dataType.values ?? []);
     this.#setInnerElement(element);
+    // After the value, as Umbraco does: a Dropdown only lists a saved option its Data Type no longer has
+    // if it has the value when it gets its config.
+    element.config = new UmbPropertyEditorConfigCollection(dataType.values ?? []);
   }
 
   #setProblem(problem: string) {
