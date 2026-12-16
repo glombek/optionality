@@ -11,7 +11,7 @@ namespace Umbraco.Community.Optionality.PropertyEditors;
 /// Stops an Optionality Data Type being saved wrapping something it can't sensibly wrap, however it's
 /// saved (backoffice, Management API, uSync): another Optionality Data Type (including itself, which
 /// would loop forever), or an editor with no value to make optional. It also stops a Data Type that's
-/// wrapped by an Optionality Data Type being switched to one of those editors.
+/// wrapped by an Optionality Data Type being created with, or switched to, one of those editors.
 /// </summary>
 public class OptionalityDataTypeGuard(IDataTypeService dataTypeService, ILogger<OptionalityDataTypeGuard> logger)
     : INotificationAsyncHandler<DataTypeSavingNotification>
@@ -79,14 +79,13 @@ public class OptionalityDataTypeGuard(IDataTypeService dataTypeService, ILogger<
     }
 
     /// <summary>
-    /// Why this Data Type can't use its editor because an Optionality Data Type wraps it (it's being
-    /// switched to an editor that can't be wrapped), or null if it's fine.
+    /// Why this Data Type can't use its editor because an Optionality Data Type wraps it, or null if
+    /// it's fine. A new Data Type can already be wrapped, when its wrapper was imported first.
     /// </summary>
     public async Task<string?> GetWrappedProblemAsync(IDataType dataType)
     {
-        if (!UnwrappableEditors.Contains(dataType.EditorAlias) || !dataType.HasIdentity)
+        if (!UnwrappableEditors.Contains(dataType.EditorAlias))
         {
-            // A new Data Type can't be wrapped by anything yet.
             return null;
         }
 
