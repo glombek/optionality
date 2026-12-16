@@ -161,12 +161,21 @@ export class OptionalityPropertyEditorElement extends UmbLitElement implements U
       return;
     }
     this._innerElement.value = this.#value?.value;
+    this.#syncInnerState();
+  }
+
+  #syncInnerState() {
+    if (!this._innerElement) {
+      return;
+    }
     // Disabling (rather than unmounting) the inner element when unchecked preserves its internal state.
     this._innerElement.readonly = this.readonly || !this.#value?.hasValue;
     // The checkbox itself is never mandatory - unchecking is always valid, that's the point of this editor.
     // A Document Type's Mandatory setting is forwarded to the inner editor, and only while checked.
     this._innerElement.mandatory = this.mandatory && !!this.#value?.hasValue;
     this._innerElement.mandatoryMessage = this.mandatoryMessage;
+    // Umbraco's block editors don't update themselves when `readonly` changes.
+    (this._innerElement as Partial<UmbLitElement>).requestUpdate?.();
   }
 
   #onInnerChange = (event: Event) => {
@@ -185,6 +194,13 @@ export class OptionalityPropertyEditorElement extends UmbLitElement implements U
       // Take the user straight to the editor they've just enabled.
       await this.updateComplete;
       (this._innerElement as HTMLElement | undefined)?.focus();
+    }
+  }
+
+  override willUpdate(changedProperties: Map<PropertyKey, unknown>) {
+    super.willUpdate(changedProperties);
+    if (["readonly", "mandatory", "mandatoryMessage"].some((name) => changedProperties.has(name))) {
+      this.#syncInnerState();
     }
   }
 
