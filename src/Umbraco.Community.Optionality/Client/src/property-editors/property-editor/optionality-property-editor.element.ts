@@ -7,6 +7,13 @@ import { UmbDataTypeDetailRepository } from "@umbraco-cms/backoffice/data-type";
 import { UMB_PROPERTY_CONTEXT } from "@umbraco-cms/backoffice/property";
 import { UmbPropertyEditorConfigCollection } from "@umbraco-cms/backoffice/property-editor";
 import { UmbApiError } from "@umbraco-cms/backoffice/resources";
+import {
+  UMB_VALIDATION_CONTEXT,
+  UmbFormControlMixin,
+  UmbValidationContext,
+  UmbValidationInvalidEvent,
+  UmbValidationValidEvent,
+} from "@umbraco-cms/backoffice/validation";
 import type { ManifestPropertyEditorUi, UmbPropertyEditorUiElement } from "@umbraco-cms/backoffice/property-editor";
 import { OptionalityInnerPropertyContext } from "./optionality-inner-property.context.js";
 
@@ -29,14 +36,23 @@ function toOptionalityValue(value: unknown): OptionalityValue | undefined {
   return { hasValue: !(typeof value === "string" && value.trim() === ""), value };
 }
 
+type FormControl = Parameters<OptionalityPropertyEditorElement["addFormControlElement"]>[0];
+
+function isFormControl(element: object | undefined): element is FormControl {
+  return !!element && "checkValidity" in element && "validity" in element;
+}
+
 @customElement("optionality-property-editor")
-export class OptionalityPropertyEditorElement extends UmbLitElement implements UmbPropertyEditorUiElement {
+export class OptionalityPropertyEditorElement
+  extends UmbFormControlMixin<OptionalityValue | undefined, typeof UmbLitElement, undefined>(UmbLitElement)
+  implements UmbPropertyEditorUiElement
+{
   @property({ attribute: false })
-  public set value(value: OptionalityValue | unknown) {
+  public override set value(value: OptionalityValue | unknown) {
     this.#value = toOptionalityValue(value);
     this.#syncInnerElement();
   }
-  public get value(): OptionalityValue | undefined {
+  public override get value(): OptionalityValue | undefined {
     return this.#value;
   }
   #value?: OptionalityValue;
@@ -73,11 +89,26 @@ export class OptionalityPropertyEditorElement extends UmbLitElement implements U
 
   readonly #innerContext = new OptionalityInnerPropertyContext(this, (value) => this.#onInnerContextValue(value));
 
+  /** Holds the validation of anything inside the wrapped editor (e.g. blocks), and reports it only while set. */
+  readonly #innerValidation = new UmbValidationContext(this);
+  #outerValidation?: typeof UMB_VALIDATION_CONTEXT.TYPE;
+  #dataPath?: string;
+  #formControl?: FormControl;
+
   constructor() {
     super();
+    this.#innerValidation.autoReport();
+    this.consumeContext(UMB_VALIDATION_CONTEXT, (context) => {
+      this.#outerValidation = context;
+      this.#syncInnerValidation();
+    }).skipHost();
     // Skips this element, which provides the wrapped editor's property context.
     this.consumeContext(UMB_PROPERTY_CONTEXT, (context) => {
       this.#innerContext.inheritFrom(context);
+      this.observe(context?.dataPath, (dataPath) => {
+        this.#dataPath = dataPath;
+        this.#syncInnerValidation();
+      });
       this.observe(context?.label, (label) => {
         this._propertyLabel = label;
         if (this._innerElement) {
@@ -155,22 +186,36 @@ export class OptionalityPropertyEditorElement extends UmbLitElement implements U
   #setInnerElement(element: UmbPropertyEditorUiElement | undefined) {
     if (this._innerElement) {
       this._innerElement.removeEventListener("change", this.#onInnerChange);
+      this._innerElement.removeEventListener(UmbValidationInvalidEvent.TYPE, this.#onInnerValidityChange);
+      this._innerElement.removeEventListener(UmbValidationValidEvent.TYPE, this.#onInnerValidityChange);
       this._innerElement.destroy?.();
     }
     this._innerElement = element;
     this.#innerContext.setEditor(element);
     if (this._innerElement) {
       this._innerElement.addEventListener("change", this.#onInnerChange);
+      this._innerElement.addEventListener(UmbValidationInvalidEvent.TYPE, this.#onInnerValidityChange);
+      this._innerElement.addEventListener(UmbValidationValidEvent.TYPE, this.#onInnerValidityChange);
       this.#syncInnerElement();
     }
   }
 
   #syncInnerElement() {
-    this.#innerContext.syncValue(this.#value?.value);
+    // The API sends `null` for nothing, which a Numeric would count as below its minimum.
+    const innerValue = this.#value?.value ?? undefined;
+    this.#innerContext.syncValue(innerValue);
     if (this._innerElement) {
-      this._innerElement.value = this.#value?.value;
+      this._innerElement.value = innerValue;
     }
     this.#syncInnerState();
+    this.#syncInnerValidation();
+  }
+
+  #syncInnerValidation() {
+    if (this.#dataPath) {
+      const outer = this.#value?.hasValue ? this.#outerValidation : undefined;
+      this.#innerValidation.inheritFrom(outer, `${this.#dataPath}.value`);
+    }
   }
 
   #syncInnerState() {
@@ -184,7 +229,10 @@ export class OptionalityPropertyEditorElement extends UmbLitElement implements U
     // The checkbox itself is never mandatory - unchecking is always valid, that's the point of this editor.
     // A Document Type's Mandatory setting is forwarded to the inner editor, and only while checked.
     this._innerElement.mandatory = this.mandatory && !!this.#value?.hasValue;
-    this._innerElement.mandatoryMessage = this.mandatoryMessage;
+    if (this.mandatoryMessage) {
+      // Otherwise the wrapped editor keeps its own default message, as it can't be invalid without one.
+      this._innerElement.mandatoryMessage = this.mandatoryMessage;
+    }
     // Umbraco's block editors don't update themselves when `readonly` changes.
     (this._innerElement as Partial<UmbLitElement>).requestUpdate?.();
   }
@@ -193,6 +241,13 @@ export class OptionalityPropertyEditorElement extends UmbLitElement implements U
     const inner = event.target as UmbPropertyEditorUiElement;
     this.value = { hasValue: true, value: inner.value };
     this.dispatchEvent(new UmbChangeEvent());
+  };
+
+  // UmbFormControlMixin doesn't re-run its validators when a form control's validity changes.
+  #onInnerValidityChange = () => {
+    if (this.#formControl) {
+      this._runValidators();
+    }
   };
 
   #onInnerContextValue(value: unknown) {
@@ -219,6 +274,21 @@ export class OptionalityPropertyEditorElement extends UmbLitElement implements U
     if (["readonly", "mandatory", "mandatoryMessage"].some((name) => changedProperties.has(name))) {
       this.#syncInnerState();
     }
+  }
+
+  override updated(changedProperties: Map<PropertyKey, unknown>) {
+    // Once rendered, as a form control has to be inside this element to be reported as invalid.
+    const control = this.#value?.hasValue && isFormControl(this._innerElement) ? this._innerElement : undefined;
+    if (control !== this.#formControl) {
+      if (this.#formControl) {
+        this.removeFormControlElement(this.#formControl);
+      }
+      this.#formControl = control;
+      if (control) {
+        this.addFormControlElement(control);
+      }
+    }
+    super.updated(changedProperties);
   }
 
   override render() {

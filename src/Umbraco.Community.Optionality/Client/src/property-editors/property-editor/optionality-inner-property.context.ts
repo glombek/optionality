@@ -17,6 +17,8 @@ export class OptionalityInnerPropertyContext extends UmbPropertyContext<unknown>
   constructor(host: UmbControllerHost, onSetValue: (value: unknown) => void) {
     super(host);
     this.#onSetValue = onSetValue;
+    // The wrapped editor has its own validation context, which starts at its value.
+    this.setDataPath("$");
   }
 
   /** Follows the outer property. The variant isn't here as the base class finds it from the alias. */
@@ -26,7 +28,6 @@ export class OptionalityInnerPropertyContext extends UmbPropertyContext<unknown>
     this.observe(outer?.description, (description) => this.setDescription(description), "inheritDescription");
     this.observe(outer?.appearance, (appearance) => this.setAppearance(appearance), "inheritAppearance");
     this.observe(outer?.validation, (validation) => this.setValidation(validation), "inheritValidation");
-    this.observe(outer?.dataPath, (path) => this.setDataPath(path ? `${path}.value` : undefined), "inheritDataPath");
   }
 
   /** Updates the value without reporting it as a change. */
