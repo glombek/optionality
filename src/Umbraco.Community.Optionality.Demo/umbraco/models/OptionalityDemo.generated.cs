@@ -58,12 +58,36 @@ namespace Umbraco.Cms.Web.Common.PublishedModels
 		public virtual global::Umbraco.Cms.Core.Models.Blocks.BlockListModel OptionalBlockList => this.Value<global::Umbraco.Cms.Core.Models.Blocks.BlockListModel>(_publishedValueFallback, "optionalBlockList");
 
 		///<summary>
+		/// Checkbox list: Optionality wrapping "Brew methods".
+		///</summary>
+		[global::System.CodeDom.Compiler.GeneratedCodeAttribute("Umbraco.ModelsBuilder.Embedded", "18.0.2+26312a3")]
+		[global::System.Diagnostics.CodeAnalysis.MaybeNull]
+		[ImplementPropertyType("optionalCheckboxList")]
+		public virtual global::System.Collections.Generic.IEnumerable<string> OptionalCheckboxList => this.Value<global::System.Collections.Generic.IEnumerable<string>>(_publishedValueFallback, "optionalCheckboxList");
+
+		///<summary>
 		/// Content Picker: Optionality wrapping "Content Picker".
 		///</summary>
 		[global::System.CodeDom.Compiler.GeneratedCodeAttribute("Umbraco.ModelsBuilder.Embedded", "18.0.2+26312a3")]
 		[global::System.Diagnostics.CodeAnalysis.MaybeNull]
 		[ImplementPropertyType("optionalContentPicker")]
 		public virtual global::Umbraco.Community.Optionality.PropertyEditors.Optional<global::Umbraco.Cms.Core.Models.PublishedContent.IPublishedContent> OptionalContentPicker => this.Value<global::Umbraco.Community.Optionality.PropertyEditors.Optional<global::Umbraco.Cms.Core.Models.PublishedContent.IPublishedContent>>(_publishedValueFallback, "optionalContentPicker");
+
+		///<summary>
+		/// Dropdown: Optionality wrapping "Roast".
+		///</summary>
+		[global::System.CodeDom.Compiler.GeneratedCodeAttribute("Umbraco.ModelsBuilder.Embedded", "18.0.2+26312a3")]
+		[global::System.Diagnostics.CodeAnalysis.MaybeNull]
+		[ImplementPropertyType("optionalDropdown")]
+		public virtual string OptionalDropdown => this.Value<string>(_publishedValueFallback, "optionalDropdown");
+
+		///<summary>
+		/// Dropdown (multiple): Optionality wrapping "Roasts".
+		///</summary>
+		[global::System.CodeDom.Compiler.GeneratedCodeAttribute("Umbraco.ModelsBuilder.Embedded", "18.0.2+26312a3")]
+		[global::System.Diagnostics.CodeAnalysis.MaybeNull]
+		[ImplementPropertyType("optionalDropdownMultiple")]
+		public virtual global::System.Collections.Generic.IEnumerable<string> OptionalDropdownMultiple => this.Value<global::System.Collections.Generic.IEnumerable<string>>(_publishedValueFallback, "optionalDropdownMultiple");
 
 		///<summary>
 		/// Integer: Optionality wrapping "Numeric".
@@ -89,12 +113,28 @@ namespace Umbraco.Cms.Web.Common.PublishedModels
 		public virtual global::System.Collections.Generic.IEnumerable<global::Umbraco.Cms.Core.Models.Link> OptionalMultiUrlPicker => this.Value<global::System.Collections.Generic.IEnumerable<global::Umbraco.Cms.Core.Models.Link>>(_publishedValueFallback, "optionalMultiUrlPicker");
 
 		///<summary>
+		/// Radiobox: Optionality wrapping "Grind".
+		///</summary>
+		[global::System.CodeDom.Compiler.GeneratedCodeAttribute("Umbraco.ModelsBuilder.Embedded", "18.0.2+26312a3")]
+		[global::System.Diagnostics.CodeAnalysis.MaybeNull]
+		[ImplementPropertyType("optionalRadiobox")]
+		public virtual global::Umbraco.Community.Optionality.PropertyEditors.Optional<string> OptionalRadiobox => this.Value<global::Umbraco.Community.Optionality.PropertyEditors.Optional<string>>(_publishedValueFallback, "optionalRadiobox");
+
+		///<summary>
 		/// Rich Text: Optionality wrapping "Richtext editor".
 		///</summary>
 		[global::System.CodeDom.Compiler.GeneratedCodeAttribute("Umbraco.ModelsBuilder.Embedded", "18.0.2+26312a3")]
 		[global::System.Diagnostics.CodeAnalysis.MaybeNull]
 		[ImplementPropertyType("optionalRichText")]
 		public virtual global::Umbraco.Cms.Core.Strings.IHtmlEncodedString OptionalRichText => this.Value<global::Umbraco.Cms.Core.Strings.IHtmlEncodedString>(_publishedValueFallback, "optionalRichText");
+
+		///<summary>
+		/// Tags: Optionality wrapping "Coffee Tags".
+		///</summary>
+		[global::System.CodeDom.Compiler.GeneratedCodeAttribute("Umbraco.ModelsBuilder.Embedded", "18.0.2+26312a3")]
+		[global::System.Diagnostics.CodeAnalysis.MaybeNull]
+		[ImplementPropertyType("optionalTags")]
+		public virtual global::System.Collections.Generic.IEnumerable<string> OptionalTags => this.Value<global::System.Collections.Generic.IEnumerable<string>>(_publishedValueFallback, "optionalTags");
 
 		///<summary>
 		/// Textarea: Optionality wrapping "Textarea".
