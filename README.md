@@ -68,7 +68,7 @@ Optionality asks each wrapped Data Type's converter what it gives for no value, 
 
 **Careful:** the conversion also lets `Link? link = Model.LinkOverride;` compile, which turns "not set" into `null`, the same as "set to nothing". Keep the `Optional<Link>` if you need the difference.
 
-`Optional<T>` has `Value`, equality and `ToString()` (so `@Model.LinkOverride` writes the value), and nothing else.
+`Optional<T>` has `Value`, equality and `ToString()`, and nothing else. `@Model.LinkOverride` writes what the value would on its own: HTML such as rich text as it is, and anything else encoded.
 
 ### Always return `Optional<T>`
 
