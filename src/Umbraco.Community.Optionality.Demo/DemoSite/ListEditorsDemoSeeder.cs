@@ -45,7 +45,8 @@ public class ListEditorsDemoSeeder(
 {
     public const string TagGroup = "coffee";
 
-    private const string GroupAlias = "lists";
+    // The alias the backoffice gives a group with this name, so saving the Document Type there doesn't change it.
+    private const string GroupAlias = "tagsAndLists";
     private const string GroupName = "Tags and lists";
 
     private static readonly string[] Roasts = ["Light", "Medium", "Dark"];
@@ -112,6 +113,11 @@ public class ListEditorsDemoSeeder(
             return;
         }
 
+        // The group may have another alias, e.g. "lists" from an earlier demo: adding to a new group
+        // with the same name would stop the backoffice saving the Document Type.
+        string groupAlias = documentType.PropertyGroups.FirstOrDefault(g => g.Alias == GroupAlias)?.Alias
+            ?? documentType.PropertyGroups.FirstOrDefault(g => g.Name == GroupName)?.Alias
+            ?? GroupAlias;
         List<IDataType> existing = [.. await dataTypeService.GetAllAsync()];
         var added = new List<string>();
         foreach ((string alias, string name, string innerName, _, _) in missing)
@@ -124,7 +130,7 @@ public class ListEditorsDemoSeeder(
 
             documentType.AddPropertyType(
                 new PropertyType(shortStringHelper, optional, alias) { Name = name, Description = $"Optionality wrapping \"{inner.Name}\"." },
-                GroupAlias,
+                groupAlias,
                 GroupName);
             added.Add(alias);
         }
