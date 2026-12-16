@@ -15,26 +15,10 @@ using UmbracoConstants = Umbraco.Cms.Core.Constants;
 namespace Umbraco.Community.Optionality.Demo.DemoSite;
 
 /// <summary>
-/// Creates the demo's schema and sample page on first run, so a fresh clone has something to try:
-/// an "Optional …" Data Type wrapping each of the common built-in editors, an "Optionality Demo"
-/// Document Type using them, its template, and a page with a mix of set, unset and empty values.
-/// Each piece (element type, Data Types, template) is looked up and reused, so a run that finds part
-/// of the schema missing only creates the missing parts.
+/// Creates the demo's Data Types, Document Type, template and sample page, reusing any that exist.
+/// On later starts it adds missing demo properties and fills never-set pickers, republishing the
+/// page only if it had no pending changes.
 /// </summary>
-/// <remarks>
-/// <para>
-/// On every start it also brings an existing demo up to date: the "Optionality Demo" Document Type
-/// gets any demo properties it doesn't have (e.g. ones added to the demo since the database was
-/// made), and the demo page's pickers that have never had a value are filled in (see
-/// <see cref="SetPickerExamplesAsync"/>). The page is only published again if it was published
-/// with no unpublished changes; otherwise the pickers are only saved.
-/// </para>
-/// <para>
-/// Anything else that exists is left alone, so most edits made in the backoffice survive restarts.
-/// The exception is a demo property deleted from the Document Type, which is added back on the
-/// next start, as it can't be told apart from one that's new to the demo.
-/// </para>
-/// </remarks>
 public class DemoSiteSeeder(
     IRuntimeState runtimeState,
     IDataTypeService dataTypeService,
