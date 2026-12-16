@@ -8,6 +8,7 @@ import { UMB_PROPERTY_CONTEXT } from "@umbraco-cms/backoffice/property";
 import { UmbPropertyEditorConfigCollection } from "@umbraco-cms/backoffice/property-editor";
 import { UmbApiError } from "@umbraco-cms/backoffice/resources";
 import type { ManifestPropertyEditorUi, UmbPropertyEditorUiElement } from "@umbraco-cms/backoffice/property-editor";
+import { OptionalityInnerPropertyContext } from "./optionality-inner-property.context.js";
 
 interface OptionalityValue {
   hasValue: boolean;
@@ -70,16 +71,20 @@ export class OptionalityPropertyEditorElement extends UmbLitElement implements U
   @state()
   private _propertyLabel?: string;
 
+  readonly #innerContext = new OptionalityInnerPropertyContext(this, (value) => this.#onInnerContextValue(value));
+
   constructor() {
     super();
+    // Skips this element, which provides the wrapped editor's property context.
     this.consumeContext(UMB_PROPERTY_CONTEXT, (context) => {
+      this.#innerContext.inheritFrom(context);
       this.observe(context?.label, (label) => {
         this._propertyLabel = label;
         if (this._innerElement) {
           this._innerElement.name = label;
         }
       });
-    });
+    }).skipHost();
   }
 
   readonly #dataTypeRepository = new UmbDataTypeDetailRepository(this);
@@ -133,6 +138,9 @@ export class OptionalityPropertyEditorElement extends UmbLitElement implements U
     element.manifest = manifest;
     element.name = this._propertyLabel;
     element.dataSourceAlias = dataType.editorDataSourceAlias ?? undefined;
+    this.#innerContext.setEditorManifest(manifest);
+    this.#innerContext.setEditorDataSourceAlias(element.dataSourceAlias);
+    this.#innerContext.setConfig(dataType.values);
     this.#setInnerElement(element);
     // After the value, as Umbraco does: a Dropdown only lists a saved option its Data Type no longer has
     // if it has the value when it gets its config.
@@ -150,6 +158,7 @@ export class OptionalityPropertyEditorElement extends UmbLitElement implements U
       this._innerElement.destroy?.();
     }
     this._innerElement = element;
+    this.#innerContext.setEditor(element);
     if (this._innerElement) {
       this._innerElement.addEventListener("change", this.#onInnerChange);
       this.#syncInnerElement();
@@ -157,19 +166,21 @@ export class OptionalityPropertyEditorElement extends UmbLitElement implements U
   }
 
   #syncInnerElement() {
-    if (!this._innerElement) {
-      return;
+    this.#innerContext.syncValue(this.#value?.value);
+    if (this._innerElement) {
+      this._innerElement.value = this.#value?.value;
     }
-    this._innerElement.value = this.#value?.value;
     this.#syncInnerState();
   }
 
   #syncInnerState() {
+    // Disabling (rather than unmounting) the inner element when unchecked preserves its internal state.
+    const readOnly = this.readonly || !this.#value?.hasValue;
+    this.#innerContext.setReadOnly(readOnly);
     if (!this._innerElement) {
       return;
     }
-    // Disabling (rather than unmounting) the inner element when unchecked preserves its internal state.
-    this._innerElement.readonly = this.readonly || !this.#value?.hasValue;
+    this._innerElement.readonly = readOnly;
     // The checkbox itself is never mandatory - unchecking is always valid, that's the point of this editor.
     // A Document Type's Mandatory setting is forwarded to the inner editor, and only while checked.
     this._innerElement.mandatory = this.mandatory && !!this.#value?.hasValue;
@@ -183,6 +194,12 @@ export class OptionalityPropertyEditorElement extends UmbLitElement implements U
     this.value = { hasValue: true, value: inner.value };
     this.dispatchEvent(new UmbChangeEvent());
   };
+
+  #onInnerContextValue(value: unknown) {
+    // An editor can do this while loading, to tidy up its value, so it mustn't turn "Has value" on.
+    this.value = { hasValue: this.#value?.hasValue ?? false, value };
+    this.dispatchEvent(new UmbChangeEvent());
+  }
 
   async #onHasValueChange(event: Event) {
     const hasValue = (event.target as HTMLInputElement).checked;
