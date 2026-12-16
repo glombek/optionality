@@ -559,6 +559,16 @@ public class DemoSiteSeeder(
                 "Content");
         }
 
+        // The inline Block List again, not wrapped, to compare the wrapped editors with.
+        blocksType.AddPropertyType(
+            new PropertyType(shortStringHelper, (await dataTypeService.GetAllAsync()).First(d => d.Name == BlockEditors[1].DataType), "blockListNotWrapped")
+            {
+                Name = "Block List (not wrapped)",
+                Description = $"\"{BlockEditors[1].DataType}\" without Optionality, for comparison.",
+            },
+            "content",
+            "Content");
+
         blocksType.AllowedTemplates = [template];
         blocksType.SetDefaultTemplate(template);
         Check(await contentTypeService.CreateAsync(blocksType, User), "blocks Document Type");
@@ -615,6 +625,12 @@ public class DemoSiteSeeder(
         foreach (IPropertyType propertyType in blocksType.PropertyTypes)
         {
             IDataType? optional = await dataTypeService.GetAsync(propertyType.DataTypeKey);
+            if (propertyType.Alias == "blockListNotWrapped" && optional is not null)
+            {
+                page.SetValue(propertyType.Alias, BlockValue(optional.EditorAlias, Text(textKey, "A text block, not wrapped"), Quote(quoteKey, "A quote block, not wrapped", "Mary")).ToJsonString());
+                continue;
+            }
+
             if (optional?.ConfigurationObject is not OptionalityConfiguration { InnerDataTypeKey: Guid innerKey }
                 || await dataTypeService.GetAsync(innerKey) is not { } inner)
             {

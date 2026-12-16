@@ -66,6 +66,14 @@ namespace Umbraco.Cms.Web.Common.PublishedModels
 		public virtual global::Umbraco.Cms.Core.Models.Blocks.BlockListModel BlockListInline => this.Value<global::Umbraco.Cms.Core.Models.Blocks.BlockListModel>(_publishedValueFallback, "blockListInline");
 
 		///<summary>
+		/// Block List (not wrapped): "Optionality Demo Block List (inline editing)" without Optionality, for comparison.
+		///</summary>
+		[global::System.CodeDom.Compiler.GeneratedCodeAttribute("Umbraco.ModelsBuilder.Embedded", "18.0.2+26312a3")]
+		[global::System.Diagnostics.CodeAnalysis.MaybeNull]
+		[ImplementPropertyType("blockListNotWrapped")]
+		public virtual global::Umbraco.Cms.Core.Models.Blocks.BlockListModel BlockListNotWrapped => this.Value<global::Umbraco.Cms.Core.Models.Blocks.BlockListModel>(_publishedValueFallback, "blockListNotWrapped");
+
+		///<summary>
 		/// Block List (two block types): Optionality wrapping "Optionality Demo Block List (two block types)".
 		///</summary>
 		[global::System.CodeDom.Compiler.GeneratedCodeAttribute("Umbraco.ModelsBuilder.Embedded", "18.0.2+26312a3")]
