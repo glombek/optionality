@@ -179,3 +179,7 @@ CI builds and tests every pull request, and pushes to `main` and `initial-build`
 ## Contributing
 
 See [CONTRIBUTING.md](https://github.com/glombek/optionality/blob/main/CONTRIBUTING.md).
+
+## Licence
+
+[MIT](https://github.com/glombek/optionality/blob/main/LICENSE)
