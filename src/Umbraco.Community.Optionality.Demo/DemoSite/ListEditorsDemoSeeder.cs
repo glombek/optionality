@@ -14,24 +14,10 @@ using UmbracoConstants = Umbraco.Cms.Core.Constants;
 namespace Umbraco.Community.Optionality.Demo.DemoSite;
 
 /// <summary>
-/// Adds the list editors to the demo page, in its "Tags and lists" group: Tags, a Dropdown, a
-/// multiple Dropdown, a Checkbox list and a Radiobox, each wrapped in Optionality. The built-in
-/// Dropdown, Checkbox list and Radiobox Data Types have no options, so this creates its own, with
-/// coffee options, and a Tags Data Type with its own tag group. Runs after <see cref="DemoSiteSeeder"/>.
+/// Adds Optional Tags, Dropdown, multiple Dropdown, Checkbox list and Radiobox examples to the demo
+/// page, with their own coffee-themed Data Types. Runs after <see cref="DemoSiteSeeder"/>, adds only
+/// missing properties, and republishes the page only if it had no pending changes.
 /// </summary>
-/// <remarks>
-/// <para>
-/// On every start it adds the demo properties the Document Type is missing, so an existing database
-/// (e.g. one made before these examples) gets them too, and gives the page's new properties their
-/// sample values. Properties that exist are left alone, as are their Data Types and values that have
-/// been set in the backoffice. The exception is a demo property deleted from the Document Type, which
-/// comes back on the next start, as it can't be told apart from one that's new to the demo.
-/// </para>
-/// <para>
-/// The page is only published again if it was published with no unpublished changes; otherwise the
-/// sample values are only saved, so drafts aren't published and an unpublished page stays unpublished.
-/// </para>
-/// </remarks>
 public class ListEditorsDemoSeeder(
     IRuntimeState runtimeState,
     IDataTypeService dataTypeService,
