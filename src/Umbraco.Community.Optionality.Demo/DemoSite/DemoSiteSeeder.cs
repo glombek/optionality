@@ -48,6 +48,15 @@ public class DemoSiteSeeder(
     private const string TreepickerDataTypeName = "Multinode Treepicker";
     private const string SingleNodeTreepickerDataTypeName = "Single Node Treepicker";
 
+    /// <summary>Built-in Data Types found by key, as Umbraco 19 renamed them.</summary>
+    private static readonly Dictionary<string, Guid> BuiltInKeys = new()
+    {
+        ["Content Picker"] = UmbracoConstants.DataTypes.Guids.ContentPickerGuid,
+        ["Media Picker"] = UmbracoConstants.DataTypes.Guids.MediaPicker3Guid,
+        ["Multiple Media Picker"] = UmbracoConstants.DataTypes.Guids.MediaPicker3MultipleGuid,
+        ["Multi URL Picker"] = UmbracoConstants.DataTypes.Guids.RelatedLinksGuid,
+    };
+
     /// <summary>The demo's images, from <c>DemoSite/Media</c>: media name and file.</summary>
     private static readonly (string Name, string File)[] DemoImages =
     [
@@ -183,7 +192,7 @@ public class DemoSiteSeeder(
     {
         foreach ((string alias, string name, string innerName) in Properties.Where(p => !documentType.PropertyTypeExists(p.Alias)))
         {
-            IDataType inner = existing.FirstOrDefault(d => d.Name == innerName) ?? await CreateInnerDataTypeAsync(innerName);
+            IDataType inner = Find(existing, innerName) ?? await CreateInnerDataTypeAsync(innerName);
             string optionalName = $"Optional {innerName}";
             IDataType optional = existing.FirstOrDefault(d => d.Name == optionalName)
                 ?? await CreateOptionalDataTypeAsync(optionalName, inner);
@@ -193,6 +202,9 @@ public class DemoSiteSeeder(
                 "Content");
         }
     }
+
+    private static IDataType? Find(IEnumerable<IDataType> dataTypes, string name) =>
+        BuiltInKeys.TryGetValue(name, out Guid key) ? dataTypes.FirstOrDefault(d => d.Key == key) : dataTypes.FirstOrDefault(d => d.Name == name);
 
     /// <summary>The Data Types the demo wraps that aren't built in.</summary>
     private Task<IDataType> CreateInnerDataTypeAsync(string name) => name switch
@@ -208,7 +220,11 @@ public class DemoSiteSeeder(
         var configuration = new Dictionary<string, object> { ["startNode"] = new Dictionary<string, object> { ["type"] = "content" } };
         if (maxNumber is int max)
         {
+#if UMBRACO_19_OR_GREATER
+            configuration["validationLimit"] = new Dictionary<string, object> { ["max"] = max };
+#else
             configuration["maxNumber"] = max;
+#endif
         }
 
         var dataType = new DataType(propertyEditors[UmbracoConstants.PropertyEditors.Aliases.MultiNodeTreePicker]!, configurationSerializer)
@@ -423,7 +439,7 @@ public class DemoSiteSeeder(
     {
         IDataType[] dataTypes = (await dataTypeService.GetAllAsync()).ToArray();
         IDataType singleLink = dataTypes.FirstOrDefault(d => d.Name == SingleLinkDataTypeName) ?? await CreateSingleLinkDataTypeAsync();
-        IDataType DataType(string name) => name == SingleLinkDataTypeName ? singleLink : dataTypes.First(d => d.Name == name);
+        IDataType DataType(string name) => name == SingleLinkDataTypeName ? singleLink : Find(dataTypes, name)!;
         IDataType richText = DataType("Richtext editor");
 
         ITemplate pageTemplate = await templateService.GetAsync(SitePageDocumentTypeAlias)
@@ -485,15 +501,24 @@ public class DemoSiteSeeder(
         return (homeType, pageType);
     }
 
-    /// <summary>A Multi URL Picker for one link, so its value is a <see cref="Umbraco.Cms.Core.Models.Link"/> rather than a list.</summary>
+    /// <summary>A URL picker for one link, so its value is a <see cref="Umbraco.Cms.Core.Models.Link"/> rather than a list.</summary>
     private async Task<IDataType> CreateSingleLinkDataTypeAsync()
     {
+#if UMBRACO_19_OR_GREATER
+        // Umbraco 19 has a separate editor for a single link.
+        var dataType = new DataType(propertyEditors[UmbracoConstants.PropertyEditors.Aliases.SingleUrlPicker]!, configurationSerializer)
+        {
+            Name = SingleLinkDataTypeName,
+            EditorUiAlias = "Umb.PropertyEditorUi.UrlPicker.Single",
+        };
+#else
         var dataType = new DataType(propertyEditors[UmbracoConstants.PropertyEditors.Aliases.MultiUrlPicker]!, configurationSerializer)
         {
             Name = SingleLinkDataTypeName,
             EditorUiAlias = "Umb.PropertyEditorUi.MultiUrlPicker",
             ConfigurationData = new Dictionary<string, object> { ["maxNumber"] = 1 },
         };
+#endif
         Check(await dataTypeService.CreateAsync(dataType, User), SingleLinkDataTypeName);
         return dataType;
     }
@@ -579,7 +604,14 @@ public class DemoSiteSeeder(
 
         IMedia[] images = EnsureDemoImages();
         IContent[] Children(int parentId, int take) =>
+#if UMBRACO_19_OR_GREATER
             contentService.GetPagedChildren(parentId, 0, take, out _, null, null, Ordering.By("sortOrder"), false).ToArray();
+#else
+            // Umbraco 17 has only this overload; 18 still has it.
+#pragma warning disable CS0618
+            contentService.GetPagedChildren(parentId, 0, take, out _, null, Ordering.By("sortOrder")).ToArray();
+#pragma warning restore CS0618
+#endif
         IContent? site = Children(page.Id, 10).FirstOrDefault(c => c.ContentType.Alias == SiteHomeDocumentTypeAlias);
         IContent[] sitePages = site is null ? [] : Children(site.Id, 2);
 

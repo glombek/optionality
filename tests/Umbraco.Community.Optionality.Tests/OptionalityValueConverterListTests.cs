@@ -127,6 +127,15 @@ public class OptionalityValueConverterListTests
     // Dropdown
 
     private (OptionalityValueConverter, IPublishedPropertyType) DropdownProperty(bool multiple) =>
+#if UMBRACO_19_OR_GREATER
+        // Umbraco 19 has a separate editor for a single Dropdown.
+        !multiple
+            ? Create(
+                UmbracoAliases.SingleDropDown,
+                new DropDownFlexibleConfiguration { Items = ["Light", "Medium", "Dark"] },
+                new SingleDropDownPropertyValueConverter(_json))
+            :
+#endif
         Create(
             UmbracoAliases.DropDownListFlexible,
             new DropDownFlexibleConfiguration { Multiple = multiple, Items = ["Light", "Medium", "Dark"] },

@@ -2,9 +2,11 @@
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <CentralPackageFloatingVersionsEnabled>true</CentralPackageFloatingVersionsEnabled>
+    <!-- To try the Demo on another supported Umbraco: dotnet run -p:DemoUmbracoVersion=17.0.0 -->
+    <DemoUmbracoVersion Condition="'$(DemoUmbracoVersion)' == ''">18.0.2</DemoUmbracoVersion>
   </PropertyGroup>
   <ItemGroup>
-    <PackageVersion Include="Umbraco.Cms" Version="18.0.2" />
+    <PackageVersion Include="Umbraco.Cms" Version="$(DemoUmbracoVersion)" />
     <PackageVersion Include="Microsoft.ICU.ICU4C.Runtime" Version="72.1.0.3" />
   </ItemGroup>
 </Project>

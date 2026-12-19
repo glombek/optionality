@@ -18,7 +18,7 @@ In Razor, an Optionality property is `null` when it isn't set, so `??` falls bac
 dotnet add package Umbraco.Community.Optionality
 ```
 
-It supports Umbraco 18.
+It supports Umbraco 17, 18 and 19: one package, for .NET 10 (Umbraco 17 and 18) and .NET 11 (Umbraco 19).
 
 ## Set up
 
@@ -37,7 +37,7 @@ An Optionality property is `null` when "Has value" is off. When it's on, it's th
 | A value: `""` (text, Dropdown), `0`, `false`, an empty list (multiple pickers, Multi URL Picker, Checkbox list, Tags), `BlockListModel.Empty`, `BlockGridModel.Empty`, empty rich text | the wrapped type, made nullable (`string?`, `int?`, `bool?`, …) | `null` | that value |
 | `null`, for a number, `bool` or other value type | the wrapped type, made nullable | `null` | its default (`0`, `false`), which is what a plain property reads |
 | `null`, for an array, `List<T>`, or an interface an array implements (`IEnumerable<T>`, `IReadOnlyList<T>`, …) | the wrapped type | `null` | an empty list |
-| `null`, for anything else: single pickers (`IPublishedContent`, `MediaWithCrops`), a Multi URL Picker limited to one `Link`, Image Cropper, Color Picker, Radiobox | `Optional<T>` | `null` | an `Optional<T>` whose `Value` is `null` |
+| `null`, for anything else: single pickers (`IPublishedContent`, `MediaWithCrops`), a Multi URL Picker limited to one or a Single URL Picker (`Link`), Image Cropper, Color Picker, Radiobox | `Optional<T>` | `null` | an `Optional<T>` whose `Value` is `null` |
 | Dates and times (`DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan`) | `Optional<T>` | `null` | an `Optional<T>` holding the Data Type's own value, e.g. `DateTime.MinValue` |
 
 Optionality asks each wrapped Data Type's converter what it gives for no value, so other packages' Data Types follow the same rule. When that's `null`, `null` would mean both "not set" and "set to nothing" (e.g. a Content Picker that's on, with nothing picked), so the property is an `Optional<T>` instead: `null` when not set, and an `Optional<T>` holding the value (maybe `null`) when set. Dates and times are `Optional<T>` too, because the minimum date or zero time they give when empty looks like a real value. Which type a property has depends on the wrapped Data Type's settings: a Multi URL Picker limited to one link is a `Link`, not a list.
@@ -64,13 +64,13 @@ Optionality asks each wrapped Data Type's converter what it gives for no value, 
 @((Model.PageOverride?.Value ?? Model.Page)?.Name)              @* "set to nothing" falls back too *@
 ```
 
-**Pickers:** a single Media Picker is an `Optional<MediaWithCrops>` and a Single Link an `Optional<Link>`, so `??` works for them: `(Model.HeroOverride ?? Model.Hero)?.Url()`. Multiple Media Pickers, Multi URL Pickers and Multinode Treepickers are lists (`IEnumerable<MediaWithCrops>?`, `IEnumerable<Link>?`, `IEnumerable<IPublishedContent>?`), which are empty when set to nothing. A Multinode Treepicker limited to one item is an `Optional<IPublishedContent>`, so it needs `is { } o ? o.Value : …` as above. A picker's references (such as "Used by" on a picked media item) are only tracked while "Has value" is on.
+**Pickers:** a single Media Picker is an `Optional<MediaWithCrops>` and a Single Link an `Optional<Link>`, so `??` works for them: `(Model.HeroOverride ?? Model.Hero)?.Url()`. Multiple Media Pickers, Multi URL Pickers and Multinode Treepickers are lists (`IEnumerable<MediaWithCrops>?`, `IEnumerable<Link>?`, `IEnumerable<IPublishedContent>?`), which are empty when set to nothing. A Multinode Treepicker limited to one item is an `Optional<IPublishedContent>`, so it needs `is { } o ? o.Value : …` as above. Umbraco 19's separate single pickers (Single Media Picker, Single URL Picker) give the same types as the limited ones. A picker's references (such as "Used by" on a picked media item) are only tracked while "Has value" is on.
 
 **Careful:** the conversion also lets `Link? link = Model.LinkOverride;` compile, which turns "not set" into `null`, the same as "set to nothing". Keep the `Optional<Link>` if you need the difference.
 
 `Optional<T>` has `Value`, equality and `ToString()`, and nothing else. `@Model.LinkOverride` writes what the value would on its own: HTML such as rich text as it is, and anything else encoded.
 
-**Tags, Dropdowns and lists:** Tags, a Checkbox list and a multiple Dropdown are `IEnumerable<string>?`, which are empty when set to nothing, so `Model.Tags ?? ["house blend"]` falls back only when not set. A single Dropdown is a `string?`, which is `""` when set to nothing. A Radiobox is an `Optional<string>`, as a plain one is `null` with nothing selected (once an option is picked, the editor can't clear it, as unwrapped). A wrapped Tags editor uses its own Data Type's tag group and storage type, and the page's tags are only in Umbraco's tag store (`ITagQuery`, and the backoffice's tag suggestions) while "Has value" is on.
+**Tags, Dropdowns and lists:** Tags, a Checkbox list and a multiple Dropdown are `IEnumerable<string>?`, which are empty when set to nothing, so `Model.Tags ?? ["house blend"]` falls back only when not set. A single Dropdown is a `string?`, which is `""` when set to nothing. On Umbraco 19 these are its separate single and multiple Dropdown editors, with the same types. A Radiobox is an `Optional<string>`, as a plain one is `null` with nothing selected (once an option is picked, the editor can't clear it, as unwrapped). A wrapped Tags editor uses its own Data Type's tag group and storage type, and the page's tags are only in Umbraco's tag store (`ITagQuery`, and the backoffice's tag suggestions) while "Has value" is on.
 
 ### Always return `Optional<T>`
 
@@ -162,7 +162,9 @@ cd ../../Umbraco.Community.Optionality.Demo
 dotnet run
 ```
 
-- The sample page is at http://localhost:56156/. It lists every Optionality property with its type, whether it's set, and its value. It includes the pickers: a Media Picker (holding one of two small images the demo adds to the media library) and a Multiple Media Picker (holding both), a Multi URL Picker, a Single Link (a Multi URL Picker limited to one link), a Multinode Treepicker, and a Single Node Treepicker (a Multinode Treepicker limited to one item).
+It runs on Umbraco 18. To try another supported version, add `-p:DemoUmbracoVersion=17.0.0` or `-p:DemoUmbracoVersion=19.0.0` (which needs the .NET 11 SDK) to `dotnet run`, and start with a new database.
+
+- The sample page is at http://localhost:56156/. It lists every Optionality property with its type, whether it's set, and its value. It includes the pickers: a Media Picker (holding one of two small images the demo adds to the media library) and a Multiple Media Picker (holding both), a Multi URL Picker, a Single Link (a Multi URL Picker limited to one link, or on Umbraco 19 a Single URL Picker), a Multinode Treepicker, and a Single Node Treepicker (a Multinode Treepicker limited to one item).
 - The backoffice is at https://localhost:44323/umbraco. Log in as `admin@example.com` with password `1234567890`.
 - To start again, stop the site and delete `src/Umbraco.Community.Optionality.Demo/umbraco/Data/Umbraco.sqlite.db*`.
 

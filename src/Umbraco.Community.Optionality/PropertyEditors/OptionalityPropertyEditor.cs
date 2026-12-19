@@ -19,10 +19,14 @@ public class OptionalityPropertyEditor : DataEditor
         : base(dataValueEditorFactory)
     {
         _ioHelper = ioHelper;
+#if !UMBRACO_19_OR_GREATER
         PropertyIndexValueFactory = new OptionalityPropertyIndexValueFactory(dataTypeService, shortStringHelper);
+#endif
     }
 
+#if !UMBRACO_19_OR_GREATER
     public override IPropertyIndexValueFactory PropertyIndexValueFactory { get; }
+#endif
 
     protected override IConfigurationEditor CreateConfigurationEditor() => new OptionalityConfigurationEditor(_ioHelper);
 

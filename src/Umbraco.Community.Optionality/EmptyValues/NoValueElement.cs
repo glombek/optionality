@@ -7,35 +7,37 @@ namespace Umbraco.Community.Optionality.EmptyValues;
 /// The owner a wrapped converter is given when it's asked what it gives for no value: an element with
 /// the property's content type, but no properties and nothing published.
 /// </summary>
-internal sealed class NoValueElement(IPublishedContentType? contentType) : IPublishedElement
+// Virtual, so that when built against Umbraco 17 these still implement the members Umbraco 18 moved
+// onto IPublishedElement from IPublishedContent.
+internal class NoValueElement(IPublishedContentType? contentType) : IPublishedElement
 {
-    public IPublishedContentType ContentType => contentType!;
+    public virtual IPublishedContentType ContentType => contentType!;
 
-    public Guid Key => Guid.Empty;
+    public virtual Guid Key => Guid.Empty;
 
-    public int Id => 0;
+    public virtual int Id => 0;
 
-    public string Name => string.Empty;
+    public virtual string Name => string.Empty;
 
-    public int SortOrder => 0;
+    public virtual int SortOrder => 0;
 
-    public int CreatorId => 0;
+    public virtual int CreatorId => 0;
 
-    public DateTime CreateDate => DateTime.MinValue;
+    public virtual DateTime CreateDate => DateTime.MinValue;
 
-    public int WriterId => 0;
+    public virtual int WriterId => 0;
 
-    public DateTime UpdateDate => DateTime.MinValue;
+    public virtual DateTime UpdateDate => DateTime.MinValue;
 
-    public IReadOnlyDictionary<string, PublishedCultureInfo> Cultures { get; } = new Dictionary<string, PublishedCultureInfo>();
+    public virtual IReadOnlyDictionary<string, PublishedCultureInfo> Cultures { get; } = new Dictionary<string, PublishedCultureInfo>();
 
-    public PublishedItemType ItemType => PublishedItemType.Element;
+    public virtual PublishedItemType ItemType => PublishedItemType.Element;
 
-    public IEnumerable<IPublishedProperty> Properties => [];
+    public virtual IEnumerable<IPublishedProperty> Properties => [];
 
-    public IPublishedProperty? GetProperty(string alias) => null;
+    public virtual IPublishedProperty? GetProperty(string alias) => null;
 
-    public bool IsDraft(string? culture = null) => false;
+    public virtual bool IsDraft(string? culture = null) => false;
 
-    public bool IsPublished(string? culture = null) => false;
+    public virtual bool IsPublished(string? culture = null) => false;
 }

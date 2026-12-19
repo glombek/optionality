@@ -741,6 +741,10 @@ public class OptionalityDataValueEditorTests
             .AddSingleton(_shortStringHelper)
             .AddSingleton(JsonSerializer)
             .AddSingleton(Substitute.For<IIOHelper>())
+            // Umbraco 19's value editor also asks for these, for its allowed types validator.
+            .AddSingleton(Substitute.For<Umbraco.Cms.Core.Scoping.ICoreScopeProvider>())
+            .AddSingleton(Substitute.For<IContentService>())
+            .AddSingleton(Substitute.For<ILocalizedTextService>())
             .BuildServiceProvider();
         var contentPickerEditor = new ContentPickerPropertyEditor(new ActivatorDataValueEditorFactory(services), Substitute.For<IIOHelper>());
         IDataValueEditor contentPicker = contentPickerEditor.GetValueEditor();

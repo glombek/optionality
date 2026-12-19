@@ -58,6 +58,8 @@ public class OptionalityDataValueEditorListTests
         innerDataType.DatabaseType.Returns(ValueStorageType.Ntext);
         innerDataType.ConfigurationObject.Returns(innerConfiguration);
         _dataTypeService.GetAsync(InnerKey).Returns(innerDataType);
+        // Umbraco 17's Tags editor looks its configuration up by id, with a method later versions don't have.
+        typeof(IDataTypeService).GetMethod("GetDataType", [typeof(int)])?.Invoke(_dataTypeService, [31]).Returns(innerDataType);
 
         IDataType outerDataType = Substitute.For<IDataType>();
         outerDataType.Key.Returns(OuterKey);
@@ -75,7 +77,11 @@ public class OptionalityDataValueEditorListTests
 
     private OptionalityDataValueEditor TagsEditor(TagsStorageType storageType = TagsStorageType.Json) =>
         CreateEditor(
+#if UMBRACO_19_OR_GREATER
+            new TagsPropertyEditor(_valueEditorFactory, _ioHelper),
+#else
             new TagsPropertyEditor(_valueEditorFactory, _ioHelper, Substitute.For<ITagPropertyIndexValueFactory>()),
+#endif
             new TagConfiguration { Group = "coffee", StorageType = storageType });
 
     private OptionalityDataValueEditor DropdownEditor(bool multiple) =>

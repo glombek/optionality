@@ -1,3 +1,4 @@
+#if !UMBRACO_19_OR_GREATER
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Umbraco.Cms.Core.Configuration.Models;
@@ -253,3 +254,4 @@ public class OptionalityPropertyIndexValueFactoryTests
         Assert.IsType<OptionalityPropertyIndexValueFactory>(editor.PropertyIndexValueFactory);
     }
 }
+#endif

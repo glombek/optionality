@@ -43,8 +43,14 @@ public class ListEditorsDemoSeeder(
     private static readonly (string Name, string Editor, string EditorUi, Dictionary<string, object> Configuration)[] InnerDataTypes =
     [
         ("Coffee Tags", UmbracoAliases.Tags, "Umb.PropertyEditorUi.Tags", new() { ["group"] = TagGroup, ["storageType"] = "Json" }),
+#if UMBRACO_19_OR_GREATER
+        // Umbraco 19 has a separate editor for a single Dropdown.
+        ("Roast", UmbracoAliases.SingleDropDown, "Umb.PropertyEditorUi.Dropdown.Single", new() { ["items"] = Roasts }),
+        ("Roasts", UmbracoAliases.MultipleDropDown, "Umb.PropertyEditorUi.Dropdown", new() { ["multiple"] = true, ["items"] = Roasts }),
+#else
         ("Roast", UmbracoAliases.DropDownListFlexible, "Umb.PropertyEditorUi.Dropdown", new() { ["multiple"] = false, ["items"] = Roasts }),
         ("Roasts", UmbracoAliases.DropDownListFlexible, "Umb.PropertyEditorUi.Dropdown", new() { ["multiple"] = true, ["items"] = Roasts }),
+#endif
         ("Brew methods", UmbracoAliases.CheckBoxList, "Umb.PropertyEditorUi.CheckBoxList", new() { ["items"] = BrewMethods }),
         ("Grind", UmbracoAliases.RadioButtonList, "Umb.PropertyEditorUi.RadioButtonList", new() { ["items"] = Grinds }),
     ];

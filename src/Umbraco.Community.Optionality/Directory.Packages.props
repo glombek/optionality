@@ -1,14 +1,19 @@
 <Project>
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
-    <!-- Allow floating versions so extensions can align with the host Umbraco project's package versions -->
     <CentralPackageFloatingVersionsEnabled>true</CentralPackageFloatingVersionsEnabled>
   </PropertyGroup>
-  
-  <ItemGroup>
-    <PackageVersion Include="Umbraco.Cms.Web.Common" Version="18.0.2" />
-    <PackageVersion Include="Umbraco.Cms.Web.Website" Version="18.0.2" />
+
+  <!-- Ranges, so the package builds against the lowest version it supports and a site picks its own. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <PackageVersion Include="Umbraco.Cms.Web.Common" Version="[17.0.0, 19.0.0)" />
+    <PackageVersion Include="Umbraco.Cms.Web.Website" Version="[17.0.0, 19.0.0)" />
     <!-- Pinned above the version Umbraco brings in (10.0.0), which has a known vulnerability (NU1903). -->
     <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.15" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
+    <PackageVersion Include="Umbraco.Cms.Web.Common" Version="[19.0.0, 20.0.0)" />
+    <PackageVersion Include="Umbraco.Cms.Web.Website" Version="[19.0.0, 20.0.0)" />
   </ItemGroup>
 </Project>
