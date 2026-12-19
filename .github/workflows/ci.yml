@@ -15,6 +15,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The package and its tests build against the lowest Umbraco each target supports: 17.0.0 for net10.0
+  # and 19.0.0 for net11.0.
   build:
     runs-on: ubuntu-latest
     steps:
@@ -28,7 +30,9 @@ jobs:
 
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: |
+            10.0.x
+            11.0.x
 
       # Also builds the backoffice client (see OptionalityBuildClient in the package's csproj).
       - name: Build
@@ -36,3 +40,54 @@ jobs:
 
       - name: Test
         run: dotnet test Umbraco.Community.Optionality.slnx -c Release --no-build
+
+  # The package as built for net10.0, tested against the latest Umbraco 17 and 18, as a site on them
+  # would run it.
+  later-umbraco:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        umbraco: ["17.*", "18.*"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: src/Umbraco.Community.Optionality/Client/package-lock.json
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - name: Test
+        run: dotnet test tests/Umbraco.Community.Optionality.Tests -c Release -f net10.0 "-p:UmbracoTestVersion=${{ matrix.umbraco }}"
+
+  # The Demo site builds on 18 by default; this checks it on the other supported majors.
+  demo:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        umbraco: ["17.0.0", "19.0.0"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: src/Umbraco.Community.Optionality/Client/package-lock.json
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - name: Build
+        run: dotnet build src/Umbraco.Community.Optionality.Demo -c Release "-p:DemoUmbracoVersion=${{ matrix.umbraco }}"

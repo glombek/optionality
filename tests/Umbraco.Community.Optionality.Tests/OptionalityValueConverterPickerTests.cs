@@ -110,6 +110,27 @@ public class OptionalityValueConverterPickerTests
         _json,
         ApiMediaWithCropsBuilder());
 
+#if UMBRACO_19_OR_GREATER
+    // Umbraco 19 has separate editors for a single link and a single media item.
+
+    private IPropertyValueConverter SingleUrlPicker() => new SingleUrlPickerValueConverter(
+        Substitute.For<IProfilingLogger>(),
+        _json,
+        _urlProvider,
+        _apiContentNameProvider,
+        _apiMediaUrlProvider,
+        _apiContentRouteBuilder,
+        _contentCache,
+        _mediaCache);
+
+    private IPropertyValueConverter SingleMediaPicker() => new SingleMediaPickerValueConverter(
+        _mediaCache,
+        _urlProvider,
+        Substitute.For<IPublishedValueFallback>(),
+        _json,
+        ApiMediaWithCropsBuilder());
+#endif
+
     /// <summary>
     /// Umbraco's own Delivery API media builders. ApiMediaWithCropsBuilder is internal, so it's made by
     /// reflection; it builds on the public ApiMediaBuilder, which reads the media's name and URL from
@@ -186,6 +207,11 @@ public class OptionalityValueConverterPickerTests
     // Multi URL Picker
 
     private (OptionalityValueConverter, IPublishedPropertyType) MultiUrlPickerProperty(int maxNumber = 0) =>
+#if UMBRACO_19_OR_GREATER
+        maxNumber == 1
+            ? Create(UmbracoAliases.SingleUrlPicker, new MultiUrlPickerConfiguration(), SingleUrlPicker())
+            :
+#endif
         Create(UmbracoAliases.MultiUrlPicker, new MultiUrlPickerConfiguration { MaxNumber = maxNumber }, MultiUrlPicker());
 
     private const string TwoLinks = """
@@ -312,6 +338,11 @@ public class OptionalityValueConverterPickerTests
     // Media Picker
 
     private (OptionalityValueConverter, IPublishedPropertyType) MediaPickerProperty(bool multiple) =>
+#if UMBRACO_19_OR_GREATER
+        !multiple
+            ? Create(UmbracoAliases.SingleMediaPicker, new MediaPicker3Configuration(), SingleMediaPicker())
+            :
+#endif
         Create(UmbracoAliases.MediaPicker3, new MediaPicker3Configuration { Multiple = multiple }, MediaPicker());
 
     private static string PickedMedia(params Guid[] media) =>

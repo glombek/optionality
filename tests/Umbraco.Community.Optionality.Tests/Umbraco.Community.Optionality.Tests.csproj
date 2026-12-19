@@ -1,9 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <!-- As the package: net10.0 runs against Umbraco 17 and 18, net11.0 against Umbraco 19. -->
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net11.0'">
+    <DefineConstants>$(DefineConstants);UMBRACO_19_OR_GREATER</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
@@ -11,6 +16,15 @@
     <PackageReference Include="NSubstitute" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+
+  <!--
+    The package is built against the lowest Umbraco it supports. -p:UmbracoTestVersion=18.4.0 runs the
+    net10.0 tests against a later one instead, with the package as built, as a site on it would.
+  -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0' And '$(UmbracoTestVersion)' != ''">
+    <PackageReference Include="Umbraco.Cms.Web.Common" />
+    <PackageReference Include="Umbraco.Cms.Web.Website" />
   </ItemGroup>
 
   <ItemGroup>

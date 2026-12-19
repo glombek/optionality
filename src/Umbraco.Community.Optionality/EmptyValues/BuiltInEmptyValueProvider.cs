@@ -25,7 +25,7 @@ public class BuiltInEmptyValueProvider : IOptionalityEmptyValueProvider
     ];
 
     public bool? HasEmptyValue(IPublishedPropertyType wrapped, Type type) =>
-        DatesAndTimes.Contains(Nullable.GetUnderlyingType(type) ?? type) || NothingSelectedIsNull.Contains(wrapped.EditorAlias)
+        DatesAndTimes.Contains(type.NullableUnderlyingType() ?? type) || NothingSelectedIsNull.Contains(wrapped.EditorAlias)
             ? false
             : null;
 

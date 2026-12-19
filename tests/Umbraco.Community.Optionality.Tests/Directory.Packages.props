@@ -9,4 +9,8 @@
     <PackageVersion Include="xunit" Version="2.9.3" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.5" />
   </ItemGroup>
+  <ItemGroup Condition="'$(UmbracoTestVersion)' != ''">
+    <PackageVersion Include="Umbraco.Cms.Web.Common" Version="$(UmbracoTestVersion)" />
+    <PackageVersion Include="Umbraco.Cms.Web.Website" Version="$(UmbracoTestVersion)" />
+  </ItemGroup>
 </Project>
