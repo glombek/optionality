@@ -81,6 +81,22 @@ namespace Umbraco.Cms.Web.Common.PublishedModels
 		public virtual global::Umbraco.Community.Optionality.PropertyEditors.Optional<global::Umbraco.Cms.Core.Models.MediaWithCrops> OptionalMediaPicker => this.Value<global::Umbraco.Community.Optionality.PropertyEditors.Optional<global::Umbraco.Cms.Core.Models.MediaWithCrops>>(_publishedValueFallback, "optionalMediaPicker");
 
 		///<summary>
+		/// Multinode Treepicker: Optionality wrapping "Multinode Treepicker".
+		///</summary>
+		[global::System.CodeDom.Compiler.GeneratedCodeAttribute("Umbraco.ModelsBuilder.Embedded", "18.0.2+26312a3")]
+		[global::System.Diagnostics.CodeAnalysis.MaybeNull]
+		[ImplementPropertyType("optionalMultinodeTreepicker")]
+		public virtual global::System.Collections.Generic.IEnumerable<global::Umbraco.Cms.Core.Models.PublishedContent.IPublishedContent> OptionalMultinodeTreepicker => this.Value<global::System.Collections.Generic.IEnumerable<global::Umbraco.Cms.Core.Models.PublishedContent.IPublishedContent>>(_publishedValueFallback, "optionalMultinodeTreepicker");
+
+		///<summary>
+		/// Multiple Media Picker: Optionality wrapping "Multiple Media Picker".
+		///</summary>
+		[global::System.CodeDom.Compiler.GeneratedCodeAttribute("Umbraco.ModelsBuilder.Embedded", "18.0.2+26312a3")]
+		[global::System.Diagnostics.CodeAnalysis.MaybeNull]
+		[ImplementPropertyType("optionalMultipleMediaPicker")]
+		public virtual global::System.Collections.Generic.IEnumerable<global::Umbraco.Cms.Core.Models.MediaWithCrops> OptionalMultipleMediaPicker => this.Value<global::System.Collections.Generic.IEnumerable<global::Umbraco.Cms.Core.Models.MediaWithCrops>>(_publishedValueFallback, "optionalMultipleMediaPicker");
+
+		///<summary>
 		/// Multi URL Picker: Optionality wrapping "Multi URL Picker".
 		///</summary>
 		[global::System.CodeDom.Compiler.GeneratedCodeAttribute("Umbraco.ModelsBuilder.Embedded", "18.0.2+26312a3")]
@@ -95,6 +111,22 @@ namespace Umbraco.Cms.Web.Common.PublishedModels
 		[global::System.Diagnostics.CodeAnalysis.MaybeNull]
 		[ImplementPropertyType("optionalRichText")]
 		public virtual global::Umbraco.Cms.Core.Strings.IHtmlEncodedString OptionalRichText => this.Value<global::Umbraco.Cms.Core.Strings.IHtmlEncodedString>(_publishedValueFallback, "optionalRichText");
+
+		///<summary>
+		/// Single Link: Optionality wrapping "Single Link".
+		///</summary>
+		[global::System.CodeDom.Compiler.GeneratedCodeAttribute("Umbraco.ModelsBuilder.Embedded", "18.0.2+26312a3")]
+		[global::System.Diagnostics.CodeAnalysis.MaybeNull]
+		[ImplementPropertyType("optionalSingleLink")]
+		public virtual global::Umbraco.Community.Optionality.PropertyEditors.Optional<global::Umbraco.Cms.Core.Models.Link> OptionalSingleLink => this.Value<global::Umbraco.Community.Optionality.PropertyEditors.Optional<global::Umbraco.Cms.Core.Models.Link>>(_publishedValueFallback, "optionalSingleLink");
+
+		///<summary>
+		/// Single Node Treepicker: Optionality wrapping "Single Node Treepicker".
+		///</summary>
+		[global::System.CodeDom.Compiler.GeneratedCodeAttribute("Umbraco.ModelsBuilder.Embedded", "18.0.2+26312a3")]
+		[global::System.Diagnostics.CodeAnalysis.MaybeNull]
+		[ImplementPropertyType("optionalSingleNodeTreepicker")]
+		public virtual global::Umbraco.Community.Optionality.PropertyEditors.Optional<global::Umbraco.Cms.Core.Models.PublishedContent.IPublishedContent> OptionalSingleNodeTreepicker => this.Value<global::Umbraco.Community.Optionality.PropertyEditors.Optional<global::Umbraco.Cms.Core.Models.PublishedContent.IPublishedContent>>(_publishedValueFallback, "optionalSingleNodeTreepicker");
 
 		///<summary>
 		/// Textarea: Optionality wrapping "Textarea".

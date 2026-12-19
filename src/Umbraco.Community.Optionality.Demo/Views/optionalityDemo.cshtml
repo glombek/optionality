@@ -15,7 +15,11 @@
         Row.Of(nameof(Model.OptionalInteger), Model.OptionalInteger),
         Row.Of(nameof(Model.OptionalContentPicker), Model.OptionalContentPicker),
         Row.Of(nameof(Model.OptionalMediaPicker), Model.OptionalMediaPicker),
+        Row.Of(nameof(Model.OptionalMultipleMediaPicker), Model.OptionalMultipleMediaPicker),
         Row.Of(nameof(Model.OptionalMultiUrlPicker), Model.OptionalMultiUrlPicker),
+        Row.Of(nameof(Model.OptionalSingleLink), Model.OptionalSingleLink),
+        Row.Of(nameof(Model.OptionalMultinodeTreepicker), Model.OptionalMultinodeTreepicker),
+        Row.Of(nameof(Model.OptionalSingleNodeTreepicker), Model.OptionalSingleNodeTreepicker),
         Row.Of(nameof(Model.OptionalRichText), Model.OptionalRichText),
         Row.Of(nameof(Model.OptionalBlockList), Model.OptionalBlockList),
     ];
@@ -41,11 +45,13 @@
         string s when s.Length == 0 => "\"\" (empty text)",
         string s => $"\"{s}\"",
         bool b => b ? "true" : "false",
+        MediaWithCrops media => $"{media.Name} ({media.Url()})",
         IPublishedContent content => $"{content.Name} ({content.ContentType.Alias})",
         Link link => $"{link.Name} → {link.Url}",
         BlockListItem { Content: OptionalityDemoBlock block } => block.Text ?? string.Empty,
         BlockListItem block => block.Content.ContentType.Alias,
         IHtmlEncodedString html => html.ToHtmlString() ?? string.Empty,
+        IEnumerable items when !items.Cast<object?>().Any() => "[] (empty list)",
         IEnumerable items => $"[{string.Join(", ", items.Cast<object?>().Select(Describe))}]",
         _ => value.ToString() ?? string.Empty,
     };
@@ -98,6 +104,15 @@
                         else
                         {
                             @Describe(row.Value)
+                            @if (row.Value is MediaWithCrops or IEnumerable<MediaWithCrops>)
+                            {
+                                <div>
+                                    @foreach (MediaWithCrops image in row.Value as IEnumerable<MediaWithCrops> ?? [(MediaWithCrops)row.Value])
+                                    {
+                                        <img src="@image.GetCropUrl(width: 120)" alt="@image.Name" width="120" />
+                                    }
+                                </div>
+                            }
                         }
                     </td>
                 </tr>
@@ -126,6 +141,22 @@
         <tr>
             <td><code>Model.OptionalContentPicker is { } picked ? picked.Value?.Name ?? "(set to nothing)" : "(not set)"</code><br /><span class="type">An <code>Optional&lt;IPublishedContent&gt;</code>: <code>??</code> doesn't work with interfaces</span></td>
             <td>@(Model.OptionalContentPicker is { } picked ? picked.Value?.Name ?? "(set to nothing)" : "(not set)")</td>
+        </tr>
+        <tr>
+            <td><code>(Model.OptionalMediaPicker ?? Model.OptionalMultipleMediaPicker?.FirstOrDefault())?.Name</code><br /><span class="type">An <code>Optional&lt;MediaWithCrops&gt;</code>: <code>??</code> works, as <code>MediaWithCrops</code> is a class</span></td>
+            <td>@((Model.OptionalMediaPicker ?? Model.OptionalMultipleMediaPicker?.FirstOrDefault())?.Name ?? "null")</td>
+        </tr>
+        <tr>
+            <td><code>(Model.OptionalSingleLink ?? Model.OptionalMultiUrlPicker?.FirstOrDefault())?.Url</code><br /><span class="type">An <code>Optional&lt;Link&gt;</code>: not set falls back, set to nothing is <code>null</code></span></td>
+            <td>@((Model.OptionalSingleLink ?? Model.OptionalMultiUrlPicker?.FirstOrDefault())?.Url ?? "null")</td>
+        </tr>
+        <tr>
+            <td><code>Model.OptionalMultipleMediaPicker?.Count()</code><br /><span class="type">An <code>IEnumerable&lt;MediaWithCrops&gt;</code>: set to nothing is an empty list, so <code>0</code>, and not set is <code>null</code></span></td>
+            <td>@(Model.OptionalMultipleMediaPicker?.Count().ToString() ?? "null")</td>
+        </tr>
+        <tr>
+            <td><code>string.Join(", ", (Model.OptionalMultinodeTreepicker ?? Model.Children()).Select(p =&gt; p.Name))</code><br /><span class="type">An <code>IEnumerable&lt;IPublishedContent&gt;</code>: <code>??</code> works for the list, though not for a single <code>IPublishedContent</code></span></td>
+            <td>@string.Join(", ", (Model.OptionalMultinodeTreepicker ?? Model.Children()).Select(p => p.Name))</td>
         </tr>
         <tr>
             <td><code>Model.Value&lt;int?&gt;("optionalInteger")</code><br /><span class="type">Without Models Builder</span></td>
