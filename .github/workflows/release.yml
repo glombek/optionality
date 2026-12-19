@@ -37,6 +37,16 @@ jobs:
           fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
+      # The backoffice's Installed packages list shows this version; Umbraco doesn't read the assembly's.
+      - name: Stamp the version into umbraco-package.json
+        working-directory: src/Umbraco.Community.Optionality/Client/public
+        run: |
+          node -e '
+            const fs = require("fs");
+            const manifest = JSON.parse(fs.readFileSync("umbraco-package.json", "utf8"));
+            fs.writeFileSync("umbraco-package.json", JSON.stringify({ ...manifest, version: process.env.VERSION }, null, 2) + "\n");
+          '
+
       - name: Test
         run: dotnet test Umbraco.Community.Optionality.slnx -c Release
 
