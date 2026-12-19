@@ -128,6 +128,20 @@ public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryAp
 
         // ClrType is ModelClrType with Models Builder's placeholders replaced by the real model types.
         Type wrapped = inner.ClrType ?? inner.ModelClrType;
+        if (optional && value is not null && !(Nullable.GetUnderlyingType(wrapped) ?? wrapped).IsInstanceOfType(value))
+        {
+            // The wrapped converter gave something that isn't its own type, so it can't go in an
+            // Optional<T>: e.g. a single-item Multinode Treepicker outside a request gives its UDIs.
+            // As above, it's still set, but to nothing.
+            _logger.LogWarning(
+                "The wrapped Data Type of the Optionality property {Alias} on {Owner} gave a {ValueType}, not a {WrappedType}; using no value",
+                propertyType.Alias,
+                owner.Key,
+                value.GetType(),
+                wrapped);
+            value = null;
+        }
+
         value ??= _emptyValues.GetEmptyValue(inner);
         return optional
             ? Activator.CreateInstance(typeof(Optional<>).MakeGenericType(wrapped), [value])
