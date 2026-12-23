@@ -142,6 +142,8 @@ When a segment has no value, Umbraco gives the default segment's value instead, 
 
 To read a segment's own value without the fallback, use `GetProperty(alias)?.GetValue(culture, segment)`.
 
+**Delivery API:** when a segment falls back, Umbraco's Delivery API outputs the default segment's Razor value, not its Delivery API value. This happens to any property, wrapped or not, on Umbraco 17, 18 and 19. Textstring and True/false values come out as usual, but a Content Picker that falls back makes the request fail, and Rich Text comes out as `{}`. If you use the Delivery API with segments, turn "Has value" on in each segment for pickers, Rich Text and other complex values, or don't let them vary by segment.
+
 ## Switching an existing property to Optionality
 
 You can change an existing property's Data Type to an Optionality Data Type wrapping the one it used before. Values saved before the switch aren't in Optionality's `{ "hasValue": …, "value": … }` format. They're read as **set**, with the value as it was, unless they're empty (null or blank text), in which case they're read as not set. This applies on the front end and in the backoffice. Umbraco doesn't change stored values when a property's Data Type changes (a Numeric's number stays a number, for example), and each value is stored in Optionality's format the next time the page is saved in the backoffice, so there's nothing to migrate. Saving from code with `IContentService` keeps the value as it is, which is still read the same way.
