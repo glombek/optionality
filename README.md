@@ -145,7 +145,7 @@ Existing values are kept as they were saved:
 
 ## Limitations
 
-- **Block List, Block Grid and Single Block** work in the backoffice: adding blocks, copying and pasting them, sort mode, and validation errors on the fields inside blocks. Their blocks render with their element models, as the Demo's blocks page shows. Block editors with culture-variant element types haven't been tested yet ([#20](https://github.com/glombek/optionality/issues/20)).
+- **Block List, Block Grid and Single Block** work in the backoffice: adding blocks, copying and pasting them (including a block that holds a wrapped block editor), sort mode, dragging blocks to a new order, and validation errors on the fields inside blocks. Their blocks render with their element models, as the Demo's blocks page shows. Duplicating a page keeps a wrapped block editor's block keys, where Umbraco gives an unwrapped one's blocks new keys. Block editors with culture-variant element types haven't been tested yet ([#20](https://github.com/glombek/optionality/issues/20)).
 - **Rich text** works, but blocks inside it haven't been tested ([#21](https://github.com/glombek/optionality/issues/21)).
 - **Segments** haven't been tested ([#4](https://github.com/glombek/optionality/issues/4)).
 
@@ -168,7 +168,7 @@ dotnet run
 
 The sample page's **Tags and lists** group has Tags, a Dropdown, a multiple Dropdown, a Checkbox list and a Radiobox, with coffee options and their own tag group, from `DemoSite/ListEditorsDemoSeeder.cs`. The page also lists the tags Umbraco has recorded for the group.
 
-**Blocks demo**, under the sample page, wraps a Block List with two block types, a Block List with inline editing, a Block Grid and a Single Block, with an unwrapped Block List to compare. Its quote blocks have a mandatory field, and an author that must start with a capital letter, to try validation.
+**Blocks demo**, under the sample page, wraps a Block List with two block types, a Block List with inline editing, a Block Grid and a Single Block, with an unwrapped Block List to compare, and an unwrapped Block List whose block holds a wrapped Block List. Its quote blocks have a mandatory field, and an author that must start with a capital letter, to try validation.
 
 A second page, **Variant demo**, adds a Danish language and culture-variant Optionality properties. Its page shows each property's value per culture.
 
