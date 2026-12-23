@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -155,7 +156,7 @@ public class OptionalityValueConverterRichTextTests
                 NullLogger<HtmlUrlParser>.Instance,
                 Substitute.For<Umbraco.Cms.Core.Logging.IProfilingLogger>(),
                 Substitute.For<Umbraco.Cms.Core.IO.IIOHelper>()),
-            new HtmlImageSourceParser(urls),
+            ImageSourceParser(),
             Substitute.For<IApiRichTextElementParser>(),
             apiMarkup,
             views,
@@ -169,6 +170,23 @@ public class OptionalityValueConverterRichTextTests
             deliveryApi,
             languages,
             Substitute.For<IPropertyRenderingContextAccessor>());
+    }
+
+    /// <summary>
+    /// Umbraco's image source parser. Later Umbraco 18 versions add a parameter to its constructor (an image
+    /// URL token generator, which the older constructor gets from the service provider), so this uses the
+    /// constructor without <c>[Obsolete]</c>, with stand-ins for anything but the media URL lookup.
+    /// </summary>
+    private static HtmlImageSourceParser ImageSourceParser()
+    {
+        Func<Guid, string> mediaUrl = _ => string.Empty;
+        ConstructorInfo constructor = typeof(HtmlImageSourceParser).GetConstructors()
+            .Where(c => c.GetCustomAttribute<ObsoleteAttribute>() is null && c.GetParameters()[0].ParameterType == typeof(Func<Guid, string>))
+            .Single();
+        object[] arguments = constructor.GetParameters()
+            .Select(p => p.ParameterType == typeof(Func<Guid, string>) ? mediaUrl : Substitute.For([p.ParameterType], []))
+            .ToArray();
+        return (HtmlImageSourceParser)constructor.Invoke(arguments);
     }
 
     private object? Convert((OptionalityValueConverter Converter, IPublishedPropertyType Outer) property, string stored)
