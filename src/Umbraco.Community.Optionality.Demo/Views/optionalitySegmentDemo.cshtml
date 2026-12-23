@@ -1,0 +1,153 @@
+@using Umbraco.Community.Optionality.Demo.DemoSite
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage<OptionalitySegmentDemo>
+@inject IVariationContextAccessor VariationContextAccessor
+@{
+    Layout = null;
+
+    // "" is the default segment.
+    (string Alias, string Name)[] segments = [("", "Default"), .. DemoSegmentService.Segments.Select(s => (s.Alias, s.Name))];
+
+    // Umbraco reads the segment from the request's variation context, which a site (or a
+    // personalisation package) sets. The demo sets it from ?segment=, e.g. ?segment=members.
+    string? requested = Context.Request.Query["segment"];
+    string current = segments.Any(s => s.Alias == requested) ? requested! : string.Empty;
+    VariationContextAccessor.VariationContext = new VariationContext(VariationContextAccessor.VariationContext?.Culture, current);
+
+    // The model's properties read the request's segment, so to show every segment, it's changed
+    // while each one is read.
+    object? InSegment(string segment, Func<object?> read)
+    {
+        VariationContext? previous = VariationContextAccessor.VariationContext;
+        VariationContextAccessor.VariationContext = new VariationContext(previous?.Culture, segment);
+        try
+        {
+            return read();
+        }
+        finally
+        {
+            VariationContextAccessor.VariationContext = previous;
+        }
+    }
+
+    (string Name, string Alias, Func<object?> Read)[] rows =
+    [
+        (nameof(Model.SegmentTextstring), "segmentTextstring", () => Model.SegmentTextstring),
+        (nameof(Model.SegmentStrapline), "segmentStrapline", () => Model.SegmentStrapline),
+        (nameof(Model.SegmentToggle), "segmentToggle", () => Model.SegmentToggle),
+        (nameof(Model.InvariantTextstring), "invariantTextstring", () => Model.InvariantTextstring),
+    ];
+
+    // The segment's own value, without the fallback to the default segment. Not set is null.
+    object? Raw(string alias, string segment) => Model.GetProperty(alias)?.GetValue(null, segment);
+}
+@functions {
+    private static object Show(object? value) => value switch
+    {
+        null => new HtmlString("<span class=\"none\">No value</span>"),
+        string s => $"\"{s}\"",
+        bool b => b ? "true" : "false",
+        _ => value,
+    };
+}
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@Model.Name</title>
+    <style>
+        body { font-family: system-ui, sans-serif; max-width: 60rem; margin: 2rem auto; padding: 0 1rem; color: #1b264f; }
+        table { border-collapse: collapse; width: 100%; margin-bottom: 1.5rem; }
+        th, td { text-align: left; padding: .5rem .75rem; border-bottom: 1px solid #e0e0e0; vertical-align: top; }
+        .current { background: #eef2ff; }
+        code { background: #f3f3f5; padding: .1rem .3rem; border-radius: 3px; }
+        .none { color: #888; font-style: italic; }
+        nav a, nav strong { margin-left: .5rem; }
+    </style>
+</head>
+<body>
+    <h1>@Model.Name</h1>
+    <p>Segment-variant Optionality properties: "Has value" and the value are stored per segment. The shared property is the same in every segment.</p>
+    <nav>
+        Viewing as:
+        @foreach ((string alias, string name) in segments)
+        {
+            if (alias == current)
+            {
+                <strong>@name</strong>
+            }
+            else
+            {
+                <a href="?segment=@alias">@name</a>
+            }
+        }
+    </nav>
+
+    <h2>In this request's segment</h2>
+    <p>As a template reads them, through Models Builder.</p>
+    <table id="current">
+        <tbody>
+            @foreach ((string name, _, Func<object?> read) in rows)
+            {
+                <tr>
+                    <td><code>Model.@name</code></td>
+                    <td>@Show(read())</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+
+    <h2>Every segment, through Models Builder</h2>
+    <p>Umbraco falls back to the default segment's value when a segment has none: when "Has value" is off, or nothing's saved for the segment. "Has value" on with an empty value doesn't fall back.</p>
+    <table id="models">
+        <thead>
+            <tr>
+                <th>Property</th>
+                @foreach ((string alias, string name) in segments)
+                {
+                    <th class="@(alias == current ? "current" : null)">@name</th>
+                }
+            </tr>
+        </thead>
+        <tbody>
+            @foreach ((string name, _, Func<object?> read) in rows)
+            {
+                <tr>
+                    <td><code>Model.@name</code></td>
+                    @foreach ((string alias, _) in segments)
+                    {
+                        <td class="@(alias == current ? "current" : null)">@Show(InSegment(alias, read))</td>
+                    }
+                </tr>
+            }
+        </tbody>
+    </table>
+
+    <h2>Each segment's own value</h2>
+    <p>Read with <code>Model.GetProperty(alias).GetValue(null, segment)</code>, which doesn't fall back.</p>
+    <table id="raw">
+        <thead>
+            <tr>
+                <th>Property</th>
+                @foreach ((string alias, string name) in segments)
+                {
+                    <th class="@(alias == current ? "current" : null)">@name</th>
+                }
+            </tr>
+        </thead>
+        <tbody>
+            @foreach ((_, string propertyAlias, _) in rows)
+            {
+                <tr>
+                    <td><code>@propertyAlias</code></td>
+                    @foreach ((string alias, _) in segments)
+                    {
+                        <td class="@(alias == current ? "current" : null)">@Show(Raw(propertyAlias, alias))</td>
+                    }
+                </tr>
+            }
+        </tbody>
+    </table>
+    <p><a href="@(Model.Parent<OptionalityDemo>()?.Url() ?? "/")">Back to the demo page</a></p>
+</body>
+</html>
