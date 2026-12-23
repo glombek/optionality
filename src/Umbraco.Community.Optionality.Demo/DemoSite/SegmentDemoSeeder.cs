@@ -49,7 +49,8 @@ public class SegmentDemoSeeder(
 
         try
         {
-            IContentType segmentType = contentTypeService.Get(DocumentTypeAlias) ?? await CreateSchemaAsync(parentType);
+            IContentType segmentType = contentTypeService.Get(DocumentTypeAlias) ?? await CreateSchemaAsync();
+            await AllowUnderDemoPageAsync(parentType, segmentType);
             IContent? home = contentService.GetRootContent().FirstOrDefault(c => c.ContentType.Alias == DemoSiteSeeder.DocumentTypeAlias);
             if (home is not null && contentService.Count(DocumentTypeAlias) == 0)
             {
@@ -63,7 +64,7 @@ public class SegmentDemoSeeder(
         }
     }
 
-    private async Task<IContentType> CreateSchemaAsync(IContentType parentType)
+    private async Task<IContentType> CreateSchemaAsync()
     {
         IDataType[] dataTypes = (await dataTypeService.GetAllAsync()).ToArray();
         ITemplate template = await templateService.GetAsync(DocumentTypeAlias) ?? await CreateTemplateAsync("Optionality Segment Demo");
@@ -86,13 +87,26 @@ public class SegmentDemoSeeder(
         segmentType.AllowedTemplates = [template];
         segmentType.SetDefaultTemplate(template);
         Check(await contentTypeService.CreateAsync(segmentType, User), "segment Document Type");
-
-        // Let the segment page live under the demo page.
-        IContentType parent = contentTypeService.Get(parentType.Key)!;
-        parent.AllowedContentTypes = [.. parent.AllowedContentTypes ?? [], new ContentTypeSort(segmentType.Key, 2, segmentType.Alias)];
-        Check(await contentTypeService.UpdateAsync(parent, User), "Document Type");
         logger.LogInformation("Created the Optionality segment demo Document Type");
         return segmentType;
+    }
+
+    /// <summary>
+    /// Lets the segment page live under the demo page. Checked on every start, not only when the
+    /// Document Type is created, so it's still added if that start failed after creating it.
+    /// </summary>
+    private async Task AllowUnderDemoPageAsync(IContentType parentType, IContentType segmentType)
+    {
+        if (parentType.AllowedContentTypes?.Any(t => t.Key == segmentType.Key) == true)
+        {
+            return;
+        }
+
+        IContentType parent = contentTypeService.Get(parentType.Key)!;
+        int sortOrder = parent.AllowedContentTypes?.Select(t => t.SortOrder + 1).DefaultIfEmpty(0).Max() ?? 0;
+        parent.AllowedContentTypes = [.. parent.AllowedContentTypes ?? [], new ContentTypeSort(segmentType.Key, sortOrder, segmentType.Alias)];
+        Check(await contentTypeService.UpdateAsync(parent, User), "Document Type");
+        logger.LogInformation("Allowed the Optionality segment demo page under the demo page");
     }
 
     /// <summary>
