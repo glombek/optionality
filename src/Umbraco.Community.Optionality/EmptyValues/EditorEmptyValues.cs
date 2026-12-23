@@ -94,7 +94,7 @@ public class EditorEmptyValues(OptionalityEmptyValueProviderCollection overrides
     private static bool TypeHasEmpty(Type type) => type switch
     {
         // Umbraco reads null as default(T) for a value type, so that's what a plain property gives.
-        { IsValueType: true } => Nullable.GetUnderlyingType(type) is null,
+        { IsValueType: true } => type.NullableUnderlyingType() is null,
 
         // Not IsSZArray, which Models Builder's placeholder arrays don't implement.
         { IsArray: true } => type.GetArrayRank() == 1,

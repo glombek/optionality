@@ -13,6 +13,15 @@
     <PackageReference Include="xunit.runner.visualstudio" />
   </ItemGroup>
 
+  <!--
+    The package is built against the lowest Umbraco it supports. -p:UmbracoTestVersion=18.4.0 runs the
+    tests against a later one instead, with the package as built, as a site on it would.
+  -->
+  <ItemGroup Condition="'$(UmbracoTestVersion)' != ''">
+    <PackageReference Include="Umbraco.Cms.Web.Common" />
+    <PackageReference Include="Umbraco.Cms.Web.Website" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\..\src\Umbraco.Community.Optionality\Umbraco.Community.Optionality.csproj" />
   </ItemGroup>
