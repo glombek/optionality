@@ -1,10 +1,11 @@
 # Builds the client and the solution and runs the tests, on pull requests and on pushes to the
-# main branches (pull request branches are covered by the pull_request trigger).
+# main branches and each Umbraco version's branch, such as v18 (pull request branches are covered by the
+# pull_request trigger).
 name: CI
 
 on:
   push:
-    branches: [main, initial-build]
+    branches: [main, initial-build, "v[0-9]+"]
   pull_request:
 
 permissions:
@@ -15,6 +16,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Builds and tests against the lowest Umbraco the package supports.
   build:
     runs-on: ubuntu-latest
     steps:
@@ -36,3 +38,17 @@ jobs:
 
       - name: Test
         run: dotnet test Umbraco.Community.Optionality.slnx -c Release --no-build
+
+  # Tests the package as built above against the latest Umbraco it supports, as a site on it would run it.
+  latest-umbraco:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      # The tests don't use the backoffice client, so it isn't built.
+      - name: Test
+        run: dotnet test tests/Umbraco.Community.Optionality.Tests -c Release "-p:UmbracoTestVersion=18.*" -p:OptionalityBuildClient=false

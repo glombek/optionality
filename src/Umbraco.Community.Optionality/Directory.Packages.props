@@ -6,8 +6,9 @@
   </PropertyGroup>
   
   <ItemGroup>
-    <PackageVersion Include="Umbraco.Cms.Web.Common" Version="18.0.2" />
-    <PackageVersion Include="Umbraco.Cms.Web.Website" Version="18.0.2" />
+    <!-- One major per release line. It builds against the lowest version, as a build against a later one may not run on it. -->
+    <PackageVersion Include="Umbraco.Cms.Web.Common" Version="[18.0.0, 19.0.0)" />
+    <PackageVersion Include="Umbraco.Cms.Web.Website" Version="[18.0.0, 19.0.0)" />
     <!-- Pinned above the version Umbraco brings in (10.0.0), which has a known vulnerability (NU1903). -->
     <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.15" />
   </ItemGroup>
