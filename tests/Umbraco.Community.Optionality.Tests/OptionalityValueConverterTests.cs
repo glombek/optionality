@@ -209,6 +209,7 @@ public class OptionalityValueConverterTests
 
     [Theory]
     [InlineData("""{"markup":"<p>Hi</p>"}""")]
+    [InlineData(RichTextWithBlocks)]
     [InlineData("""["umb://document/abc"]""")]
     public void ObjectAndArrayInnerValues_ReachTheWrappedConverterAsJsonText(string json)
     {
@@ -216,6 +217,26 @@ public class OptionalityValueConverterTests
 
         // The same JSON, though not necessarily the same text (e.g. "<" may be escaped).
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(json), JsonNode.Parse(Assert.IsType<string>(_innerConverter.LastSource))));
+    }
+
+    /// <summary>Rich Text with a block in it, as the Rich Text editor stores it.</summary>
+    private const string RichTextWithBlocks = """
+        {"markup":"<p>Hi</p><umb-rte-block data-content-key=\"8a7c5bd4-0d8f-4b5e-9f3d-6c0e1d1a2b3c\"><!--Umbraco-Block--></umb-rte-block>",
+         "blocks":{"layout":{"Umbraco.RichText":[{"contentKey":"8a7c5bd4-0d8f-4b5e-9f3d-6c0e1d1a2b3c"}]},
+                   "contentData":[{"key":"8a7c5bd4-0d8f-4b5e-9f3d-6c0e1d1a2b3c","contentTypeKey":"3c2d1e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f","values":[{"alias":"heading","value":"A callout"}]}],
+                   "settingsData":[],"expose":[{"contentKey":"8a7c5bd4-0d8f-4b5e-9f3d-6c0e1d1a2b3c","culture":null,"segment":null}]}}
+        """;
+
+    [Fact]
+    public void RichTextSavedInTheBackoffice_ReachesTheWrappedConverterAsItsOwnJsonText()
+    {
+        // Rich Text's value type is text, so saving in the backoffice stores its JSON as a string in the
+        // envelope, which is what an unwrapped Rich Text property stores, blocks and all.
+        string stored = new JsonObject { ["hasValue"] = true, ["value"] = RichTextWithBlocks }.ToJsonString();
+
+        Convert(stored);
+
+        Assert.Equal(RichTextWithBlocks, Assert.IsType<string>(_innerConverter.LastSource));
     }
 
     public static TheoryData<Type, object> EmptyValues => new()
