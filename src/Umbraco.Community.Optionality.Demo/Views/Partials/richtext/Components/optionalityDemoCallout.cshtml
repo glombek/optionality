@@ -1,0 +1,6 @@
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage<Umbraco.Cms.Core.Models.Blocks.RichTextBlockItem>
+@* A callout block in rich text, which Umbraco renders in place of its <umb-rte-block> tag. *@
+<aside class="callout">
+    <strong>@Model.Content.Value("heading")</strong>
+    <p>@Model.Content.Value("text")</p>
+</aside>
