@@ -230,8 +230,8 @@ public class OptionalityValueConverterTests
     [Fact]
     public void RichTextSavedInTheBackoffice_ReachesTheWrappedConverterAsItsOwnJsonText()
     {
-        // Rich Text's value type is text, so saving in the backoffice stores its JSON as a string in the
-        // envelope, which is what an unwrapped Rich Text property stores, blocks and all.
+        // Rich Text's value type is text, so the backoffice saves its JSON as a string in the envelope. It's
+        // handed on as that same text. OptionalityValueConverterRichTextTests renders it with Umbraco's converter.
         string stored = new JsonObject { ["hasValue"] = true, ["value"] = RichTextWithBlocks }.ToJsonString();
 
         Convert(stored);
