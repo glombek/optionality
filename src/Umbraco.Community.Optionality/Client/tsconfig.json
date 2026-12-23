@@ -20,7 +20,12 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
 
-    "types": [ "@umbraco-cms/backoffice/extension-types" ]
+    "types": [ "@umbraco-cms/backoffice/extension-types" ],
+
+    /* For tests: Umbraco's own extensions, which @umbraco-cms/backoffice doesn't export (see vitest.config.ts) */
+    "paths": {
+      "@umbraco-cms-dist/*": [ "./node_modules/@umbraco-cms/backoffice/dist-cms/*" ]
+    }
   },
   "include": [ "src" ]
 }

@@ -20,7 +20,7 @@ The package is `src/Umbraco.Community.Optionality`:
 - `PropertyEditors/` holds the server side: the property editor, its value editor and the value converter.
 - `Client/` holds the backoffice side: Lit elements built with Vite into `wwwroot/App_Plugins`, which is gitignored.
 
-While working on the client, `npm run watch` in `Client` rebuilds on change.
+While working on the client, `npm run watch` in `Client` rebuilds on change, and `npm test` runs its tests (with [Vitest](https://vitest.dev/), in `*.test.ts` files next to the code they test).
 
 ## Trying it out
 
@@ -28,6 +28,6 @@ While working on the client, `npm run watch` in `Client` rebuilds on change.
 
 ## Before opening a pull request
 
-- `dotnet build Umbraco.Community.Optionality.slnx` succeeds, and so does `dotnet test` once there are tests for what you've changed.
+- `dotnet build Umbraco.Community.Optionality.slnx` succeeds, and so do `dotnet test` and `npm test` in `Client`, with tests for what you've changed.
 - If you've changed the backoffice, check it in the Demo.
 - Keep stored values backwards compatible: sites may already have Optionality values saved as `{ "hasValue": …, "value": … }`.
