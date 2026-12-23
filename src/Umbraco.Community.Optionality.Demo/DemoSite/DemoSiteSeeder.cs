@@ -49,6 +49,9 @@ public class DemoSiteSeeder(
     private const string QuoteElementTypeAlias = "optionalityDemoQuote";
     private const string NestedElementTypeAlias = "optionalityDemoNested";
     private const string NestedBlockListDataTypeName = "Optionality Demo Block List (nested)";
+    private const string CalloutElementTypeAlias = "optionalityDemoCallout";
+    private const string RichTextBlocksDataTypeName = "Optionality Demo Rich Text with blocks";
+    private const string RichTextBlocksAlias = "richTextWithBlocks";
     private const string TreepickerDataTypeName = "Multinode Treepicker";
     private const string SingleNodeTreepickerDataTypeName = "Single Node Treepicker";
 
@@ -142,6 +145,19 @@ public class DemoSiteSeeder(
         {
             // The demo is a convenience; a seeding problem shouldn't stop the site starting.
             logger.LogError(ex, "Couldn't create the Optionality demo content");
+        }
+
+        // Last, and on its own, so a problem here doesn't stop the rest of the demo being created.
+        try
+        {
+            if (contentTypeService.Get(BlocksDocumentTypeAlias) is { } blocksType)
+            {
+                await AddRichTextBlocksAsync(blocksType);
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Couldn't add Rich Text with blocks to the Optionality blocks demo");
         }
     }
 
@@ -780,6 +796,117 @@ public class DemoSiteSeeder(
             ["contentTypeKey"] = elementKey,
             ["values"] = new JsonArray(values),
         };
+    }
+
+    /// <summary>
+    /// Adds the wrapped Rich Text with blocks to the blocks Document Type, if it isn't there yet: a Rich
+    /// Text Data Type whose toolbar can insert a callout block, whose heading is mandatory. The blocks pages
+    /// get a value with a callout in it, so this also fills it in on a database created before it was added.
+    /// </summary>
+    private async Task AddRichTextBlocksAsync(IContentType blocksType)
+    {
+        if (blocksType.PropertyTypeExists(RichTextBlocksAlias))
+        {
+            return;
+        }
+
+        IDataType[] dataTypes = (await dataTypeService.GetAllAsync()).ToArray();
+        IDataType? textstring = dataTypes.FirstOrDefault(d => d.Name == "Textstring");
+        IDataType? textarea = dataTypes.FirstOrDefault(d => d.Name == "Textarea");
+        IContentType? callout = contentTypeService.Get(CalloutElementTypeAlias);
+        if (callout is null && (textstring is null || textarea is null))
+        {
+            logger.LogWarning("Skipped Rich Text with blocks in the blocks demo, as the built-in Textstring or Textarea Data Type is missing");
+            return;
+        }
+
+        callout ??= await CreateCalloutElementTypeAsync(textstring!, textarea!);
+        IDataType inner = dataTypes.FirstOrDefault(d => d.Name == RichTextBlocksDataTypeName)
+            ?? await CreateDataTypeAsync(
+                RichTextBlocksDataTypeName,
+                UmbracoConstants.PropertyEditors.Aliases.RichText,
+                "Umb.PropertyEditorUi.Tiptap",
+                new()
+                {
+                    ["extensions"] = new[] { "Umb.Tiptap.RichTextEssentials", "Umb.Tiptap.Block", "Umb.Tiptap.Bold", "Umb.Tiptap.Italic", "Umb.Tiptap.TrailingNode" },
+                    ["toolbar"] = new[] { new[] { new[] { "Umb.Tiptap.Toolbar.Bold", "Umb.Tiptap.Toolbar.Italic" }, new[] { "Umb.Tiptap.Toolbar.BlockPicker" } } },
+                    ["blocks"] = new[] { BlockType(callout.Key, "${ heading }") },
+                    ["maxImageSize"] = 500,
+                    ["overlaySize"] = "medium",
+                });
+        string optionalName = $"Optional {RichTextBlocksDataTypeName}";
+        IDataType optional = dataTypes.FirstOrDefault(d => d.Name == optionalName) ?? await CreateOptionalDataTypeAsync(optionalName, inner);
+
+        blocksType.AddPropertyType(
+            new PropertyType(shortStringHelper, optional, RichTextBlocksAlias)
+            {
+                Name = "Rich Text with blocks",
+                Description = $"Optionality wrapping \"{RichTextBlocksDataTypeName}\", whose toolbar inserts a callout block.",
+            },
+            "content",
+            "Content");
+        Check(await contentTypeService.UpdateAsync(blocksType, User), "blocks Document Type");
+        logger.LogInformation("Added Rich Text with blocks to the Optionality blocks demo Document Type");
+
+        foreach (IContent page in contentService.GetPagedOfType(blocksType.Id, 0, 10, out _, null))
+        {
+            // Only published again if what's published is the whole page, as for the pickers.
+            bool publish = page.Published && !page.Edited;
+            page.SetValue(RichTextBlocksAlias, Envelope(true, RichTextWithCallout(callout.Key), inner.Key));
+            contentService.Save(page);
+            if (publish)
+            {
+                contentService.Publish(page, ["*"]);
+            }
+        }
+    }
+
+    private async Task<IContentType> CreateCalloutElementTypeAsync(IDataType textstring, IDataType textarea)
+    {
+        var element = new ContentType(shortStringHelper, UmbracoConstants.System.Root)
+        {
+            Alias = CalloutElementTypeAlias,
+            Name = "Optionality Demo Callout",
+            Icon = "icon-alert",
+            IsElement = true,
+        };
+        element.AddPropertyType(
+            new PropertyType(shortStringHelper, textstring, "heading") { Name = "Heading", Mandatory = true },
+            "content",
+            "Content");
+        element.AddPropertyType(new PropertyType(shortStringHelper, textarea, "text") { Name = "Text" }, "content", "Content");
+        Check(await contentTypeService.CreateAsync(element, User), "callout element type");
+        return element;
+    }
+
+    /// <summary>
+    /// Rich text with a callout block between two paragraphs, as the backoffice saves it: Rich Text's value
+    /// type is text, so its JSON is stored as text.
+    /// </summary>
+    private static string RichTextWithCallout(Guid calloutKey)
+    {
+        Guid key = Guid.NewGuid();
+        return new JsonObject
+        {
+            ["markup"] = $"<p>Rich text with a callout block in it:</p><umb-rte-block data-content-key=\"{key}\"><!--Umbraco-Block--></umb-rte-block><p>And more text after the block.</p>",
+            ["blocks"] = new JsonObject
+            {
+                ["layout"] = new JsonObject
+                {
+                    [UmbracoConstants.PropertyEditors.Aliases.RichText] = new JsonArray(new JsonObject { ["contentKey"] = key }),
+                },
+                ["contentData"] = new JsonArray(new JsonObject
+                {
+                    ["key"] = key,
+                    ["contentTypeKey"] = calloutKey,
+                    ["values"] = new JsonArray(
+                        new JsonObject { ["alias"] = "heading", ["value"] = "A callout block" },
+                        new JsonObject { ["alias"] = "text", ["value"] = "Inserted into wrapped rich text." }),
+                }),
+                ["settingsData"] = new JsonArray(),
+                ["expose"] = new JsonArray(new JsonObject { ["contentKey"] = key, ["culture"] = null, ["segment"] = null }),
+            },
+        }.ToJsonString();
     }
 
     /// <summary>A block editor's value holding the given blocks, in its own layout.</summary>

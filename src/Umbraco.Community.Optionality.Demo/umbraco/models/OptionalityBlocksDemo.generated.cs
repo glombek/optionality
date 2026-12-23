@@ -90,6 +90,14 @@ namespace Umbraco.Cms.Web.Common.PublishedModels
 		public virtual global::Umbraco.Cms.Core.Models.Blocks.BlockListModel BlockListTwoTypes => this.Value<global::Umbraco.Cms.Core.Models.Blocks.BlockListModel>(_publishedValueFallback, "blockListTwoTypes");
 
 		///<summary>
+		/// Rich Text with blocks: Optionality wrapping "Optionality Demo Rich Text with blocks", whose toolbar inserts a callout block.
+		///</summary>
+		[global::System.CodeDom.Compiler.GeneratedCodeAttribute("Umbraco.ModelsBuilder.Embedded", "")]
+		[global::System.Diagnostics.CodeAnalysis.MaybeNull]
+		[ImplementPropertyType("richTextWithBlocks")]
+		public virtual global::Umbraco.Cms.Core.Strings.IHtmlEncodedString RichTextWithBlocks => this.Value<global::Umbraco.Cms.Core.Strings.IHtmlEncodedString>(_publishedValueFallback, "richTextWithBlocks");
+
+		///<summary>
 		/// Single Block: Optionality wrapping "Optionality Demo Single Block".
 		///</summary>
 		[global::System.CodeDom.Compiler.GeneratedCodeAttribute("Umbraco.ModelsBuilder.Embedded", "")]

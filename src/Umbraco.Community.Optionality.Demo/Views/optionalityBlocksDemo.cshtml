@@ -1,4 +1,5 @@
 ﻿@using Umbraco.Cms.Core.Models.Blocks
+@using Umbraco.Cms.Core.Strings
 @using Umbraco.Community.Optionality.PropertyEditors
 @inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage
 @{
@@ -40,6 +41,9 @@
         code { background: #f3f3f5; padding: .1rem .3rem; border-radius: 3px; }
         .none { color: #888; font-style: italic; }
         .type { color: #666; font-size: .85em; }
+        .rich-text { border: 1px solid #e0e0e0; border-radius: 4px; padding: 0 1rem; }
+        .callout { background: #fff6dd; border-left: 4px solid #f5c142; padding: .5rem 1rem; }
+        .callout p { margin: .25rem 0 0; }
     </style>
 </head>
 <body>
@@ -73,6 +77,25 @@
             }
         </tbody>
     </table>
+    @{
+        // Rich text, as IHtmlEncodedString?: null when not set. Its blocks are rendered by
+        // Views/Partials/richtext/Components/optionalityDemoCallout.cshtml, as they are unwrapped.
+        IHtmlEncodedString? richText = Model.Value<IHtmlEncodedString>("richTextWithBlocks");
+    }
+    <h2>Rich Text with blocks</h2>
+    <p>
+        <code>richTextWithBlocks</code>
+        <span class="type">@(Model.ContentType.GetPropertyType("richTextWithBlocks")?.ModelClrType.Name)</span>,
+        set: @(richText is not null)
+    </p>
+    @if (richText is null)
+    {
+        <p class="none">No value</p>
+    }
+    else
+    {
+        <div class="rich-text">@richText</div>
+    }
     <p><a href="@(Model.Parent<IPublishedContent>()?.Url() ?? "/")">Back to the demo page</a></p>
 </body>
 </html>

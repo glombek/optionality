@@ -22,7 +22,7 @@ namespace Umbraco.Community.Optionality.Tests;
 /// The JSON paths of a wrapped block editor's validation errors, as Umbraco reports them to the backoffice.
 /// The backoffice's validation path translator for Optionality relies on them being the wrapped editor's
 /// own paths under the envelope's <c>value</c>: a property's <c>$.value.contentData[1].values[1].value</c>
-/// becomes <c>$.value.value.contentData[1].values[1].value</c>.
+/// becomes <c>$.value.value.contentData[1].values[1].value</c>. Rich Text's blocks are under its <c>blocks</c>.
 /// </summary>
 public class OptionalityBlockValidationPathTests
 {
@@ -60,14 +60,48 @@ public class OptionalityBlockValidationPathTests
         return editor;
     }
 
-    private OptionalityDataValueEditor CreateOptionalityEditor(IDataValueEditor inner)
+    /// <summary>
+    /// A Rich Text value editor with Umbraco's own validator for blocks in rich text, which rejects a
+    /// callout with an empty heading.
+    /// </summary>
+    private DataValueEditor CreateRichTextEditor()
+    {
+        IPropertyType heading = Substitute.For<IPropertyType>();
+        heading.Alias.Returns("heading");
+        IContentType callout = Substitute.For<IContentType>();
+        callout.Key.Returns(QuoteKey);
+        callout.Alias.Returns("callout");
+        callout.CompositionPropertyTypes.Returns([heading]);
+        callout.PropertyTypes.Returns([heading]);
+
+        IBlockEditorElementTypeCache elementTypes = Substitute.For<IBlockEditorElementTypeCache>();
+        elementTypes.GetMany(Arg.Any<IEnumerable<Guid>>()).Returns([callout]);
+        elementTypes.GetAll().Returns([callout]);
+
+        IPropertyValidationService validation = Substitute.For<IPropertyValidationService>();
+        validation
+            .ValidatePropertyValue(Arg.Any<IPropertyType>(), Arg.Any<object?>(), Arg.Any<PropertyValidationContext>())
+            .Returns(call => string.IsNullOrEmpty(call.ArgAt<object?>(1)?.ToString())
+                ? [new ValidationResult("#validation_invalidEmpty", ["value"])]
+                : []);
+
+        var editor = new DataValueEditor(_shortStringHelper, JsonSerializer, Substitute.For<IIOHelper>(), new DataEditorAttribute(Umbraco.Cms.Core.Constants.PropertyEditors.Aliases.RichText) { ValueType = ValueTypes.Text });
+        var values = new BlockEditorValues<RichTextBlockValue, RichTextBlockLayoutItem>(new RichTextEditorBlockDataConverter(JsonSerializer), elementTypes, NullLogger.Instance);
+
+        // Umbraco's validator is internal, so it's created as its editor creates it.
+        Type validator = typeof(RichTextPropertyEditor).Assembly.GetType("Umbraco.Cms.Core.PropertyEditors.RichTextEditorBlockValidator", throwOnError: true)!;
+        editor.Validators.Add((IValueValidator)Activator.CreateInstance(validator, validation, values, elementTypes, JsonSerializer, NullLogger.Instance)!);
+        return editor;
+    }
+
+    private OptionalityDataValueEditor CreateOptionalityEditor(IDataValueEditor inner, string innerEditorAlias = Umbraco.Cms.Core.Constants.PropertyEditors.Aliases.BlockList)
     {
         IDataEditor innerDataEditor = Substitute.For<IDataEditor>();
         innerDataEditor.GetValueEditor(Arg.Any<object?>()).Returns(inner);
         IDataType innerDataType = Substitute.For<IDataType>();
         innerDataType.Key.Returns(InnerKey);
         innerDataType.Editor.Returns(innerDataEditor);
-        innerDataType.EditorAlias.Returns(Umbraco.Cms.Core.Constants.PropertyEditors.Aliases.BlockList);
+        innerDataType.EditorAlias.Returns(innerEditorAlias);
         IDataTypeService dataTypes = Substitute.For<IDataTypeService>();
         dataTypes.GetAsync(InnerKey).Returns(innerDataType);
 
@@ -101,6 +135,32 @@ public class OptionalityBlockValidationPathTests
         };
     }
 
+    /// <summary>
+    /// Rich Text as the backoffice sends it: markup with two callout blocks in it, the second with an
+    /// empty heading. Its blocks are under <c>blocks</c>.
+    /// </summary>
+    private static JsonObject RichText()
+    {
+        Guid first = Guid.NewGuid(), second = Guid.NewGuid();
+        JsonObject Block(Guid key, string heading) => new()
+        {
+            ["key"] = key,
+            ["contentTypeKey"] = QuoteKey,
+            ["values"] = new JsonArray(new JsonObject { ["alias"] = "heading", ["value"] = heading, ["culture"] = null, ["segment"] = null }),
+        };
+        return new JsonObject
+        {
+            ["markup"] = $"<p>Hi</p><umb-rte-block data-content-key=\"{first}\"></umb-rte-block><umb-rte-block data-content-key=\"{second}\"></umb-rte-block>",
+            ["blocks"] = new JsonObject
+            {
+                ["layout"] = new JsonObject { ["Umbraco.RichText"] = new JsonArray(new JsonObject { ["contentKey"] = first }, new JsonObject { ["contentKey"] = second }) },
+                ["contentData"] = new JsonArray(Block(first, "A callout"), Block(second, string.Empty)),
+                ["settingsData"] = new JsonArray(),
+                ["expose"] = new JsonArray(new JsonObject { ["contentKey"] = first }, new JsonObject { ["contentKey"] = second }),
+            },
+        };
+    }
+
     /// <summary>The JSON paths Umbraco reports for validation results, after the property's <c>value</c>.</summary>
     private static string[] JsonPaths(IEnumerable<ValidationResult> results)
     {
@@ -127,6 +187,31 @@ public class OptionalityBlockValidationPathTests
         // backoffice reads them relative to the property: $.value.contentData[1]… and $.value.value.contentData[1]….
         Assert.Equal([".contentData[1].values[0].value"], unwrapped);
         Assert.Equal([".value.contentData[1].values[0].value"], wrapped);
+    }
+
+    [Fact]
+    public void ErrorsInBlocksInWrappedRichText_AreItsOwnPaths_UnderTheEnvelopesValue()
+    {
+        DataValueEditor richText = CreateRichTextEditor();
+        string[] unwrapped = JsonPaths(richText.Validate(RichText(), false, null, PropertyValidationContext.Empty()));
+
+        OptionalityDataValueEditor optionality = CreateOptionalityEditor(richText, Umbraco.Cms.Core.Constants.PropertyEditors.Aliases.RichText);
+        var envelope = new JsonObject { ["hasValue"] = true, ["value"] = RichText() };
+        string[] wrapped = JsonPaths(optionality.Validate(envelope, false, null, PropertyValidationContext.Empty()));
+
+        // The backoffice reads these as $.value.blocks.contentData[1]… unwrapped, and $.value.value.blocks.contentData[1]…
+        // wrapped, which the backoffice's validation path translator for Optionality hands to Rich Text's own.
+        Assert.Equal([".blocks.contentData[1].values[0].value"], unwrapped);
+        Assert.Equal([".value.blocks.contentData[1].values[0].value"], wrapped);
+    }
+
+    [Fact]
+    public void AnUnsetWrappedRichText_HasNoErrorsInItsBlocks()
+    {
+        OptionalityDataValueEditor optionality = CreateOptionalityEditor(CreateRichTextEditor(), Umbraco.Cms.Core.Constants.PropertyEditors.Aliases.RichText);
+        var envelope = new JsonObject { ["hasValue"] = false, ["value"] = RichText() };
+
+        Assert.Empty(optionality.Validate(envelope, false, null, PropertyValidationContext.Empty()));
     }
 
     [Fact]
