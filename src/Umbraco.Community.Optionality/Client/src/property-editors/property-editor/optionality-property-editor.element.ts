@@ -17,11 +17,8 @@ import {
 import type { ManifestPropertyContext } from "@umbraco-cms/backoffice/property";
 import type { ManifestPropertyEditorUi, UmbPropertyEditorUiElement } from "@umbraco-cms/backoffice/property-editor";
 import { OptionalityInnerPropertyContext } from "./optionality-inner-property.context.js";
-
-interface OptionalityValue {
-  hasValue: boolean;
-  value: unknown;
-}
+import { KeptValidationMessages } from "./kept-validation-messages.js";
+import type { OptionalityValue } from "../optionality-value.js";
 
 /**
  * A value saved before the property was switched to Optionality is the wrapped editor's value on its
@@ -50,13 +47,23 @@ export class OptionalityPropertyEditorElement
 {
   @property({ attribute: false })
   public override set value(value: OptionalityValue | unknown) {
-    this.#value = toOptionalityValue(value);
-    this.#syncInnerElement();
+    const incoming = toOptionalityValue(value);
+    if (JSON.stringify(incoming) !== JSON.stringify(this.#value)) {
+      // Set from outside (e.g. the page reloaded after saving), so kept messages no longer apply.
+      this.#keptMessages.clear();
+    }
+    this.#setValue(incoming);
   }
   public override get value(): OptionalityValue | undefined {
     return this.#value;
   }
   #value?: OptionalityValue;
+
+  /** Sets the value from this editor, e.g. its toggle or the wrapped editor, which keeps kept messages. */
+  #setValue(value: OptionalityValue | undefined) {
+    this.#value = value;
+    this.#syncInnerElement();
+  }
 
   @property({ attribute: false })
   public set config(config: UmbPropertyEditorConfigCollection | undefined) {
@@ -97,9 +104,9 @@ export class OptionalityPropertyEditorElement
   /** Holds the validation of anything inside the wrapped editor (e.g. blocks), and reports it only while set. */
   readonly #innerValidation = new UmbValidationContext(this);
   #outerValidation?: typeof UMB_VALIDATION_CONTEXT.TYPE;
-  /** The validation context the wrapped editor's messages are reported to: the outer one, while set. */
-  #reportingTo?: typeof UMB_VALIDATION_CONTEXT.TYPE;
-  #keptMessages?: ReturnType<UmbValidationContext["messages"]["getNotFilteredMessages"]>;
+  readonly #keptMessages = new KeptValidationMessages<
+    ReturnType<UmbValidationContext["messages"]["getNotFilteredMessages"]>[number]
+  >();
   #dataPath?: string;
   #formControl?: FormControl;
 
@@ -219,6 +226,8 @@ export class OptionalityPropertyEditorElement
     }
     this.#innerPropertyContexts?.destroy();
     this.#innerPropertyContexts = undefined;
+    // Messages kept for the previous wrapped editor don't apply to another one.
+    this.#keptMessages.clear();
     this._innerEditorUiAlias = undefined;
     this._innerElement = element;
     this.#innerContext.setEditor(element);
@@ -246,19 +255,11 @@ export class OptionalityPropertyEditorElement
       return;
     }
     const outer = this.#value?.hasValue ? this.#outerValidation : undefined;
-    if (!outer && this.#reportingTo) {
-      // Turning "Has value" off clears the messages. Keep them, so turning it on again shows them,
-      // as a field (e.g. in an inline block) doesn't report itself invalid again until it changes.
-      this.#keptMessages = this.#innerValidation.messages.getNotFilteredMessages();
-    }
+    const restore = this.#keptMessages.sync(!!outer, () => this.#innerValidation.messages.getNotFilteredMessages());
     this.#innerValidation.inheritFrom(outer, `${this.#dataPath}.value`);
-    if (outer && !this.#reportingTo && this.#keptMessages?.length) {
-      this.#innerValidation.messages.addMessageObjects(this.#keptMessages);
+    if (restore) {
+      this.#innerValidation.messages.addMessageObjects(restore);
     }
-    if (outer) {
-      this.#keptMessages = undefined;
-    }
-    this.#reportingTo = outer;
   }
 
   #syncInnerState() {
@@ -282,7 +283,7 @@ export class OptionalityPropertyEditorElement
 
   #onInnerChange = (event: Event) => {
     const inner = event.target as UmbPropertyEditorUiElement;
-    this.value = { hasValue: true, value: inner.value };
+    this.#setValue({ hasValue: true, value: inner.value });
     this.dispatchEvent(new UmbChangeEvent());
   };
 
@@ -295,14 +296,14 @@ export class OptionalityPropertyEditorElement
 
   #onInnerContextValue(value: unknown) {
     // An editor can do this while loading, to tidy up its value, so it mustn't turn "Has value" on.
-    this.value = { hasValue: this.#value?.hasValue ?? false, value };
+    this.#setValue({ hasValue: this.#value?.hasValue ?? false, value });
     this.dispatchEvent(new UmbChangeEvent());
   }
 
   async #onHasValueChange(event: Event) {
     const hasValue = (event.target as HTMLInputElement).checked;
     // Preserve the last inner value on uncheck so re-checking restores the editor's draft.
-    this.value = { hasValue, value: this.#value?.value };
+    this.#setValue({ hasValue, value: this.#value?.value });
     this.dispatchEvent(new UmbChangeEvent());
 
     if (hasValue) {
