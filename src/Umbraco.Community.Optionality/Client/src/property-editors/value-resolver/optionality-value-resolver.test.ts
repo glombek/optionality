@@ -3,6 +3,8 @@ import { umbExtensionsRegistry } from "@umbraco-cms/backoffice/extension-registr
 import { UmbPropertyValueCloneController } from "@umbraco-cms/backoffice/property";
 import { manifests as blockListCloner } from "@umbraco-cms-dist/packages/block/block-list/property-value-cloner/manifests.js";
 import { manifests as blockListEditor } from "@umbraco-cms-dist/packages/block/block-list/property-editors/block-list-editor/manifests.js";
+import { manifests as richTextCloner } from "@umbraco-cms-dist/packages/block/block-rte/property-value-cloner/manifests.js";
+import { manifest as richTextResolver } from "@umbraco-cms-dist/packages/rte/property-value-resolver/manifest.js";
 import { manifests as optionality } from "../manifest.js";
 import { createTestHost } from "../../test/test-host.js";
 
@@ -57,6 +59,8 @@ describe("OptionalityValueResolver", () => {
     umbExtensionsRegistry.registerMany([
       ...blockListCloner,
       ...blockListEditor.filter((manifest) => manifest.type === "propertyValueResolver"),
+      ...richTextCloner,
+      richTextResolver,
     ]);
   });
 
@@ -97,6 +101,85 @@ describe("OptionalityValueResolver", () => {
   test("leaves a wrapped value that isn't a block editor's as it is", async () => {
     umbExtensionsRegistry.registerMany(optionalityResolver);
     const property = { alias: "wrapped", editorAlias: "Umbraco.Community.Optionality", value: { hasValue: true, value: "text" } };
+    const cloned = await new UmbPropertyValueCloneController(createTestHost()).clone(structuredClone(property));
+    expect(cloned).toEqual(property);
+  });
+});
+
+const RTE_BLOCK = "00000000-0000-4000-8000-00000000000c";
+
+interface RichTextValue {
+  markup: string;
+  blocks: {
+    layout: { "Umbraco.RichText": Array<{ contentKey: string }> };
+    contentData: Array<{ key: string; values: Array<{ alias: string; editorAlias: string; value: unknown }> }>;
+    settingsData: Array<unknown>;
+    expose: Array<{ contentKey: string }>;
+  };
+}
+
+/** A Block List whose block holds an Optionality property wrapping Rich Text with a block in it. */
+const outerWithRichText = {
+  alias: "outer",
+  editorAlias: "Umbraco.BlockList",
+  value: blockList(OUTER_BLOCK, [
+    {
+      alias: "wrapped",
+      editorAlias: "Umbraco.Community.Optionality",
+      value: {
+        hasValue: true,
+        value: {
+          markup: `<p>Before</p><umb-rte-block data-content-key="${RTE_BLOCK}"><!--Umbraco-Block--></umb-rte-block><p>After</p>`,
+          blocks: {
+            layout: { "Umbraco.RichText": [{ contentKey: RTE_BLOCK }] },
+            contentData: [{ key: RTE_BLOCK, values: [{ alias: "heading", editorAlias: "Umbraco.TextBox", value: "Hi" }] }],
+            settingsData: [],
+            expose: [{ contentKey: RTE_BLOCK }],
+          },
+        } satisfies RichTextValue,
+      },
+    },
+  ]),
+};
+
+describe("OptionalityValueResolver with Rich Text", () => {
+  async function cloneRichText() {
+    const cloned = await new UmbPropertyValueCloneController(createTestHost()).clone(structuredClone(outerWithRichText));
+    const value = cloned.value as BlockListValue;
+    return value.contentData[0].values[0].value as { hasValue: boolean; value: RichTextValue };
+  }
+
+  afterEach(() => {
+    umbExtensionsRegistry.unregisterMany(optionalityResolver.map((manifest) => manifest.alias));
+  });
+
+  test("without it, copying the outer block keeps the wrapped Rich Text's block keys", async () => {
+    const wrapped = await cloneRichText();
+    expect(wrapped.value.blocks.contentData[0].key).toBe(RTE_BLOCK);
+  });
+
+  test("copying the outer block gives the blocks in wrapped Rich Text new keys, in the markup too", async () => {
+    umbExtensionsRegistry.registerMany(optionalityResolver);
+    const wrapped = await cloneRichText();
+    const key = wrapped.value.blocks.contentData[0].key;
+    expect(key).not.toBe(RTE_BLOCK);
+    expect(key).toMatch(/^[0-9a-f-]{36}$/);
+    expect(wrapped.value.blocks.layout["Umbraco.RichText"][0].contentKey).toBe(key);
+    expect(wrapped.value.blocks.expose[0].contentKey).toBe(key);
+    expect(wrapped.value.markup).toContain(`<umb-rte-block data-content-key="${key}">`);
+    expect(wrapped.value.markup).not.toContain(RTE_BLOCK);
+    expect(wrapped.value.markup).toMatch(/^<p>Before<\/p>.*<p>After<\/p>$/);
+    expect(wrapped.hasValue).toBe(true);
+    expect(wrapped.value.blocks.contentData[0].values).toEqual([{ alias: "heading", editorAlias: "Umbraco.TextBox", value: "Hi" }]);
+  });
+
+  test("leaves wrapped Rich Text without blocks as it is", async () => {
+    umbExtensionsRegistry.registerMany(optionalityResolver);
+    const property = {
+      alias: "wrapped",
+      editorAlias: "Umbraco.Community.Optionality",
+      value: { hasValue: true, value: { markup: "<p>Hi</p>", blocks: null } },
+    };
     const cloned = await new UmbPropertyValueCloneController(createTestHost()).clone(structuredClone(property));
     expect(cloned).toEqual(property);
   });
