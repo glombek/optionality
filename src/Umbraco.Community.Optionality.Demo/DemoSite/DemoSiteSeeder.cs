@@ -130,8 +130,7 @@ public class DemoSiteSeeder(
                 await CreateSitePagesAsync(home, siteHomeType, sitePageType);
             }
 
-            IContentType blocksType = await AddRichTextBlocksAsync(
-                contentTypeService.Get(BlocksDocumentTypeAlias) ?? await CreateBlocksSchemaAsync(documentType));
+            IContentType blocksType = contentTypeService.Get(BlocksDocumentTypeAlias) ?? await CreateBlocksSchemaAsync(documentType);
             if (home is not null && contentService.Count(BlocksDocumentTypeAlias) == 0)
             {
                 await CreateBlocksPageAsync(home, blocksType);
@@ -146,6 +145,19 @@ public class DemoSiteSeeder(
         {
             // The demo is a convenience; a seeding problem shouldn't stop the site starting.
             logger.LogError(ex, "Couldn't create the Optionality demo content");
+        }
+
+        // Last, and on its own, so a problem here doesn't stop the rest of the demo being created.
+        try
+        {
+            if (contentTypeService.Get(BlocksDocumentTypeAlias) is { } blocksType)
+            {
+                await AddRichTextBlocksAsync(blocksType);
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Couldn't add Rich Text with blocks to the Optionality blocks demo");
         }
     }
 
@@ -745,13 +757,6 @@ public class DemoSiteSeeder(
                 continue;
             }
 
-            if (propertyType.Alias == RichTextBlocksAlias
-                && optional?.ConfigurationObject is OptionalityConfiguration { InnerDataTypeKey: Guid richTextKey })
-            {
-                page.SetValue(propertyType.Alias, Envelope(true, RichTextWithCallout(contentTypeService.Get(CalloutElementTypeAlias)!.Key), richTextKey));
-                continue;
-            }
-
             if (propertyType.Alias == "blockListNotWrapped" && optional is not null)
             {
                 page.SetValue(propertyType.Alias, BlockValue(optional.EditorAlias, Text(textKey, "A text block, not wrapped"), Quote(quoteKey, "A quote block, not wrapped", "Mary")).ToJsonString());
@@ -795,17 +800,27 @@ public class DemoSiteSeeder(
 
     /// <summary>
     /// Adds the wrapped Rich Text with blocks to the blocks Document Type, if it isn't there yet: a Rich
-    /// Text Data Type whose toolbar can insert a callout block, whose heading is mandatory.
+    /// Text Data Type whose toolbar can insert a callout block, whose heading is mandatory. The blocks pages
+    /// get a value with a callout in it, so this also fills it in on a database created before it was added.
     /// </summary>
-    private async Task<IContentType> AddRichTextBlocksAsync(IContentType blocksType)
+    private async Task AddRichTextBlocksAsync(IContentType blocksType)
     {
         if (blocksType.PropertyTypeExists(RichTextBlocksAlias))
         {
-            return blocksType;
+            return;
         }
 
         IDataType[] dataTypes = (await dataTypeService.GetAllAsync()).ToArray();
-        IContentType callout = contentTypeService.Get(CalloutElementTypeAlias) ?? await CreateCalloutElementTypeAsync(dataTypes);
+        IDataType? textstring = dataTypes.FirstOrDefault(d => d.Name == "Textstring");
+        IDataType? textarea = dataTypes.FirstOrDefault(d => d.Name == "Textarea");
+        IContentType? callout = contentTypeService.Get(CalloutElementTypeAlias);
+        if (callout is null && (textstring is null || textarea is null))
+        {
+            logger.LogWarning("Skipped Rich Text with blocks in the blocks demo, as the built-in Textstring or Textarea Data Type is missing");
+            return;
+        }
+
+        callout ??= await CreateCalloutElementTypeAsync(textstring!, textarea!);
         IDataType inner = dataTypes.FirstOrDefault(d => d.Name == RichTextBlocksDataTypeName)
             ?? await CreateDataTypeAsync(
                 RichTextBlocksDataTypeName,
@@ -822,7 +837,6 @@ public class DemoSiteSeeder(
         string optionalName = $"Optional {RichTextBlocksDataTypeName}";
         IDataType optional = dataTypes.FirstOrDefault(d => d.Name == optionalName) ?? await CreateOptionalDataTypeAsync(optionalName, inner);
 
-        blocksType = contentTypeService.Get(blocksType.Key)!;
         blocksType.AddPropertyType(
             new PropertyType(shortStringHelper, optional, RichTextBlocksAlias)
             {
@@ -833,10 +847,21 @@ public class DemoSiteSeeder(
             "Content");
         Check(await contentTypeService.UpdateAsync(blocksType, User), "blocks Document Type");
         logger.LogInformation("Added Rich Text with blocks to the Optionality blocks demo Document Type");
-        return blocksType;
+
+        foreach (IContent page in contentService.GetPagedOfType(blocksType.Id, 0, 10, out _, null))
+        {
+            // Only published again if what's published is the whole page, as for the pickers.
+            bool publish = page.Published && !page.Edited;
+            page.SetValue(RichTextBlocksAlias, Envelope(true, RichTextWithCallout(callout.Key), inner.Key));
+            contentService.Save(page);
+            if (publish)
+            {
+                contentService.Publish(page, ["*"]);
+            }
+        }
     }
 
-    private async Task<IContentType> CreateCalloutElementTypeAsync(IDataType[] dataTypes)
+    private async Task<IContentType> CreateCalloutElementTypeAsync(IDataType textstring, IDataType textarea)
     {
         var element = new ContentType(shortStringHelper, UmbracoConstants.System.Root)
         {
@@ -846,19 +871,19 @@ public class DemoSiteSeeder(
             IsElement = true,
         };
         element.AddPropertyType(
-            new PropertyType(shortStringHelper, dataTypes.First(d => d.Name == "Textstring"), "heading") { Name = "Heading", Mandatory = true },
+            new PropertyType(shortStringHelper, textstring, "heading") { Name = "Heading", Mandatory = true },
             "content",
             "Content");
-        element.AddPropertyType(
-            new PropertyType(shortStringHelper, dataTypes.First(d => d.Name == "Textarea"), "text") { Name = "Text" },
-            "content",
-            "Content");
+        element.AddPropertyType(new PropertyType(shortStringHelper, textarea, "text") { Name = "Text" }, "content", "Content");
         Check(await contentTypeService.CreateAsync(element, User), "callout element type");
         return element;
     }
 
-    /// <summary>Rich text with a callout block between two paragraphs, as the Rich Text editor stores it.</summary>
-    private static JsonObject RichTextWithCallout(Guid calloutKey)
+    /// <summary>
+    /// Rich text with a callout block between two paragraphs, as the backoffice saves it: Rich Text's value
+    /// type is text, so its JSON is stored as text.
+    /// </summary>
+    private static string RichTextWithCallout(Guid calloutKey)
     {
         Guid key = Guid.NewGuid();
         return new JsonObject
@@ -881,7 +906,7 @@ public class DemoSiteSeeder(
                 ["settingsData"] = new JsonArray(),
                 ["expose"] = new JsonArray(new JsonObject { ["contentKey"] = key, ["culture"] = null, ["segment"] = null }),
             },
-        };
+        }.ToJsonString();
     }
 
     /// <summary>A block editor's value holding the given blocks, in its own layout.</summary>
