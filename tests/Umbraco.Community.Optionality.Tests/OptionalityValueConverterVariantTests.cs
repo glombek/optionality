@@ -75,6 +75,22 @@ public class OptionalityValueConverterVariantTests
         _innerConverter.Received().ConvertIntermediateToObject(owner, Inner(otherPage, "optionalTextstring", ContentVariation.Nothing), Arg.Any<PropertyCacheLevel>(), "x", false);
     }
 
+    [Theory]
+    [InlineData(ContentVariation.Segment)]
+    [InlineData(ContentVariation.CultureAndSegment)]
+    public void APropertyVaryingBySegment_GetsAnInnerPropertyTypeVaryingTheSameWay(ContentVariation variations)
+    {
+        var converter = TestConverters.Create(_dataTypeService, _contentTypeFactory);
+        IPublishedContentType page = Substitute.For<IPublishedContentType>();
+        IPublishedPropertyType outer = Outer(page, "segmentTextstring", variations);
+        IPublishedElement owner = Substitute.For<IPublishedElement>();
+
+        object? inter = converter.ConvertSourceToIntermediate(owner, outer, """{"hasValue":true,"value":"For members"}""", false);
+
+        Assert.Equal("For members", converter.ConvertIntermediateToObject(owner, outer, PropertyCacheLevel.Element, inter, false));
+        _innerConverter.Received().ConvertIntermediateToObject(owner, Inner(page, "segmentTextstring", variations), Arg.Any<PropertyCacheLevel>(), "For members", false);
+    }
+
     [Fact]
     public void ThePropertyType_IsResolvedOnce()
     {
