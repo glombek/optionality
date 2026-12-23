@@ -148,6 +148,31 @@ public class OptionalityPropertyIndexValueFactoryTests
     }
 
     [Fact]
+    public void PassesTheWrappedFactoryTheCultureAndSegment()
+    {
+        IPropertyIndexValueFactory innerFactory = Substitute.For<IPropertyIndexValueFactory>();
+        _innerEditor.PropertyIndexValueFactory.Returns(innerFactory);
+        var property = new Property(OuterPropertyType(ContentVariation.CultureAndSegment));
+        property.SetValue(Envelope("\"Fish\""), "en-US");
+        property.SetValue(Envelope("\"Fish for members\""), "en-US", "members");
+        property.PublishValues();
+        string[] cultures = ["en-US"];
+        var contentTypes = new Dictionary<Guid, IContentType>();
+
+        new OptionalityPropertyIndexValueFactory(_dataTypeService, ShortStringHelper)
+            .GetIndexValues(property, "en-US", "members", true, cultures, contentTypes);
+
+        innerFactory.Received(1).GetIndexValues(
+            Arg.Is<IProperty>(p => p.PropertyType.Variations == ContentVariation.CultureAndSegment
+                && Equals(p.GetValue("en-US", "members", true), "Fish for members")),
+            "en-US",
+            "members",
+            true,
+            cultures,
+            contentTypes);
+    }
+
+    [Fact]
     public void IndexesThePublishedOrDraftValueAsAsked()
     {
         Property property = PropertyWith(Envelope("\"Published\""));

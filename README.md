@@ -129,7 +129,20 @@ The Content Delivery API follows the same rule as Razor (see the table in [Using
 
 ## Variants
 
-Optionality properties can vary by culture. "Has value" and the value are both stored per culture, and a shared (invariant) property is the same in every culture. Properties that share one Optionality Data Type can vary differently from each other. Segments haven't been tried yet, nor have block editors with variant element types inside Optionality (see #20).
+Optionality properties can vary by culture, by segment, or by both. "Has value" and the value are both stored per culture and segment, and a shared (invariant) property is the same in every culture and segment. Properties that share one Optionality Data Type can vary differently from each other. Block editors with variant element types inside Optionality haven't been tried yet (see #20).
+
+### Segments
+
+Umbraco only shows segments in the backoffice when a site turns them on in code and provides the segments, with an `ISegmentService` (see the Demo's `DemoSite/DemoSegments.cs`). Optionality doesn't need anything else: pick a segment in the document's variant selector, and "Has value" and the value are that segment's.
+
+When a segment has no value, Umbraco gives the default segment's value instead, in Razor (with Models Builder, or `Value<T>(alias, segment: …)`) and in the Delivery API (with an `Accept-Segment` header). For an Optionality property:
+
+- **"Has value" off in a segment** (or nothing saved for it) falls back to the default segment's value, as an empty plain property would. It's only `null` if the default segment isn't set either.
+- **"Has value" on, and empty,** blanks it in that segment: it's set to nothing (e.g. `""`), and doesn't fall back.
+
+To read a segment's own value without the fallback, use `GetProperty(alias)?.GetValue(culture, segment)`.
+
+**Delivery API:** when a segment falls back, Umbraco's Delivery API outputs the default segment's Razor value, not its Delivery API value. This happens to any property, wrapped or not, on Umbraco 17, 18 and 19. Textstring and True/false values come out as usual, but a Content Picker that falls back makes the request fail, and Rich Text comes out as `{}`. If you use the Delivery API with segments, turn "Has value" on in each segment for pickers, Rich Text and other complex values, or don't let them vary by segment.
 
 ## Switching an existing property to Optionality
 
@@ -147,7 +160,6 @@ Existing values are kept as they were saved:
 
 - **Block List, Block Grid and Single Block aren't supported yet.** In the backoffice, editors can't add blocks to a wrapped Block Grid or to most wrapped Block Lists, because the block picker doesn't open ([#39](https://github.com/glombek/optionality/issues/39)). Don't wrap block editors until that's fixed. The Data Type's settings warn you if you pick one.
 - **Rich text** works, but blocks inside it haven't been tested ([#21](https://github.com/glombek/optionality/issues/21)).
-- **Segments** haven't been tested ([#4](https://github.com/glombek/optionality/issues/4)).
 
 The [roadmap](https://github.com/glombek/optionality/issues/16) tracks what's planned.
 
@@ -169,6 +181,8 @@ dotnet run
 The sample page's **Tags and lists** group has Tags, a Dropdown, a multiple Dropdown, a Checkbox list and a Radiobox, with coffee options and their own tag group, from `DemoSite/ListEditorsDemoSeeder.cs`. The page also lists the tags Umbraco has recorded for the group.
 
 A second page, **Variant demo**, adds a Danish language and culture-variant Optionality properties. Its page shows each property's value per culture.
+
+A third page, **Segment demo**, turns on segments (with two of its own, Members and Campaign) and has segment-variant Optionality properties. Its page shows each property per segment, with and without Umbraco's fallback to the default segment, and `?segment=members` shows it as that segment would see it.
 
 **Harbour Coffee** is a small example site. Its home page holds the site's settings (a title suffix, an announcement banner, a header button and a delivery charge), and each page can override them with Optionality properties. The overrides that need Optionality are the empty ones: the order page turns off the banner and the header button, the subscription page makes delivery free with a charge of 0, and a campaign page drops the title suffix. Each page shows how its settings were worked out.
 

@@ -205,6 +205,31 @@ public class OptionalityDataValueEditorTests
         Assert.Equal(PickedKey.ToString(), value["value"]);
     }
 
+    [Theory]
+    [InlineData(ContentVariation.Segment, null)]
+    [InlineData(ContentVariation.CultureAndSegment, "en-US")]
+    public async Task ToEditor_GivesTheEditorTheSegmentsOwnValue(ContentVariation variations, string? culture)
+    {
+        var editor = CreateEditor();
+        IDataType outer = (await _dataTypeService.GetAsync(OuterKey))!;
+        var property = new Property(new PropertyType(_shortStringHelper, outer, "picker") { DataTypeKey = OuterKey, Variations = variations });
+        Guid membersKey = Guid.NewGuid();
+        property.SetValue($$"""{"hasValue":true,"value":"umb://document/{{PickedKey:N}}","dataType":"{{InnerKey}}"}""", culture);
+        property.SetValue($$"""{"hasValue":false,"value":"umb://document/{{membersKey:N}}","dataType":"{{InnerKey}}"}""", culture, "members");
+
+        var inDefault = Assert.IsType<Dictionary<string, object?>>(editor.ToEditor(property, culture));
+        var inMembers = Assert.IsType<Dictionary<string, object?>>(editor.ToEditor(property, culture, "members"));
+        var inCampaign = Assert.IsType<Dictionary<string, object?>>(editor.ToEditor(property, culture, "campaign"));
+
+        Assert.Equal(true, inDefault["hasValue"]);
+        Assert.Equal(PickedKey.ToString(), inDefault["value"]);
+        Assert.Equal(false, inMembers["hasValue"]);
+        Assert.Equal(membersKey.ToString(), inMembers["value"]);
+        // Nothing saved for the segment: the editor starts empty, rather than with the default segment's value.
+        Assert.Equal(false, inCampaign["hasValue"]);
+        Assert.Null(inCampaign["value"]);
+    }
+
     [Fact]
     public void GetReferences_ComeFromTheWrappedEditor_OnlyWhenTheValueIsSet()
     {

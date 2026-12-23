@@ -205,6 +205,10 @@
     {
         <p><a href="@child.Url()">@child.Name</a>: culture-variant properties.</p>
     }
+    @foreach (OptionalitySegmentDemo child in Model.Children<OptionalitySegmentDemo>() ?? [])
+    {
+        <p><a href="@child.Url()">@child.Name</a>: segment-variant properties.</p>
+    }
     @foreach (HarbourHome child in Model.Children<HarbourHome>() ?? [])
     {
         <p><a href="@child.Url()">@child.Name</a>: an example site whose pages override its settings, some with an empty value.</p>
