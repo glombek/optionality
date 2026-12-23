@@ -18,9 +18,6 @@ const UNWRAPPABLE: Record<string, string> = {
   "Umbraco.Label": "is a Label, which has no value to make optional.",
 };
 
-/** Editors that can be wrapped, but don't work properly yet: https://github.com/glombek/optionality/issues/39 */
-const UNSUPPORTED = new Set(["Umbraco.BlockList", "Umbraco.BlockGrid", "Umbraco.SingleBlock"]);
-
 @customElement("optionality-config-editor")
 export class OptionalityConfigEditorElement extends UmbLitElement implements UmbPropertyEditorUiElement {
   @property()
@@ -46,9 +43,6 @@ export class OptionalityConfigEditorElement extends UmbLitElement implements Umb
   @state()
   private _problem?: string;
 
-  @state()
-  private _unsupported = false;
-
   readonly #dataTypeRepository = new UmbDataTypeDetailRepository(this);
 
   /** The Data Type being edited, so picking it can be refused as wrapping itself. */
@@ -68,7 +62,6 @@ export class OptionalityConfigEditorElement extends UmbLitElement implements Umb
 
   async #describe(unique: string | undefined) {
     this._problem = undefined;
-    this._unsupported = false;
     if (!unique) {
       this._wrapped = undefined;
       return;
@@ -88,7 +81,6 @@ export class OptionalityConfigEditorElement extends UmbLitElement implements Umb
       : undefined;
     const editorName = editorUi?.meta?.label ?? editorUi?.name ?? dataType.editorAlias;
     this._wrapped = editorName ? `${dataType.name} (${editorName})` : dataType.name;
-    this._unsupported = !!dataType.editorAlias && UNSUPPORTED.has(dataType.editorAlias);
   }
 
   override render() {
@@ -102,9 +94,6 @@ export class OptionalityConfigEditorElement extends UmbLitElement implements Umb
       ></umb-data-type-input>
       ${this._problem ? html`<p class="problem">${this._problem}</p>` : nothing}
       ${this._wrapped && !this._problem ? html`<p class="wrapped">Wraps ${this._wrapped}</p>` : nothing}
-      ${this._unsupported && !this._problem
-        ? html`<p class="warning">${this.localize.term("optionality_blocksUnsupported")}</p>`
-        : nothing}
     `;
   }
 
@@ -140,9 +129,6 @@ export class OptionalityConfigEditorElement extends UmbLitElement implements Umb
     }
     .problem {
       color: var(--uui-color-danger);
-    }
-    .warning {
-      color: var(--uui-color-warning-standalone);
     }
     .wrapped {
       color: var(--uui-color-text-alt);

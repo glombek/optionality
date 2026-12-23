@@ -1,6 +1,13 @@
 import type { ManifestPropertyEditorSchema, ManifestPropertyEditorUi } from "@umbraco-cms/backoffice/property-editor";
+import type { ManifestPropertyValueResolver } from "@umbraco-cms/backoffice/property";
+import type { ManifestPropertyValidationPathTranslator } from "@umbraco-cms/backoffice/validation";
 
-export const manifests: Array<ManifestPropertyEditorSchema | ManifestPropertyEditorUi> = [
+export const manifests: Array<
+  | ManifestPropertyEditorSchema
+  | ManifestPropertyEditorUi
+  | ManifestPropertyValidationPathTranslator<unknown>
+  | ManifestPropertyValueResolver
+> = [
   {
     type: "propertyEditorSchema",
     alias: "Umbraco.Community.Optionality",
@@ -48,5 +55,19 @@ export const manifests: Array<ManifestPropertyEditorSchema | ManifestPropertyEdi
       icon: "icon-autofill",
       group: "common",
     },
+  },
+  {
+    type: "propertyValidationPathTranslator",
+    alias: "Umbraco.Community.Optionality.ValidationPathTranslator",
+    name: "Optionality Validation Path Translator",
+    forEditorAlias: "Umbraco.Community.Optionality",
+    api: () => import("./validation/optionality-validation-path-translator.api.js"),
+  },
+  {
+    type: "propertyValueResolver",
+    alias: "Umbraco.Community.Optionality.ValueResolver",
+    name: "Optionality Value Resolver",
+    forEditorAlias: "Umbraco.Community.Optionality",
+    api: () => import("./value-resolver/optionality-value-resolver.api.js"),
   },
 ];

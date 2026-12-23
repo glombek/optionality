@@ -1,7 +1,7 @@
 import { css, html, customElement, nothing, property, state } from "@umbraco-cms/backoffice/external/lit";
 import { UmbLitElement } from "@umbraco-cms/backoffice/lit-element";
 import { UmbChangeEvent } from "@umbraco-cms/backoffice/event";
-import { createExtensionElement } from "@umbraco-cms/backoffice/extension-api";
+import { createExtensionElement, UmbExtensionsApiInitializer } from "@umbraco-cms/backoffice/extension-api";
 import { umbExtensionsRegistry } from "@umbraco-cms/backoffice/extension-registry";
 import { UmbDataTypeDetailRepository } from "@umbraco-cms/backoffice/data-type";
 import { UMB_PROPERTY_CONTEXT } from "@umbraco-cms/backoffice/property";
@@ -14,13 +14,11 @@ import {
   UmbValidationInvalidEvent,
   UmbValidationValidEvent,
 } from "@umbraco-cms/backoffice/validation";
+import type { ManifestPropertyContext } from "@umbraco-cms/backoffice/property";
 import type { ManifestPropertyEditorUi, UmbPropertyEditorUiElement } from "@umbraco-cms/backoffice/property-editor";
 import { OptionalityInnerPropertyContext } from "./optionality-inner-property.context.js";
-
-interface OptionalityValue {
-  hasValue: boolean;
-  value: unknown;
-}
+import { KeptValidationMessages } from "./kept-validation-messages.js";
+import type { OptionalityValue } from "../optionality-value.js";
 
 /**
  * A value saved before the property was switched to Optionality is the wrapped editor's value on its
@@ -49,13 +47,23 @@ export class OptionalityPropertyEditorElement
 {
   @property({ attribute: false })
   public override set value(value: OptionalityValue | unknown) {
-    this.#value = toOptionalityValue(value);
-    this.#syncInnerElement();
+    const incoming = toOptionalityValue(value);
+    if (JSON.stringify(incoming) !== JSON.stringify(this.#value)) {
+      // Set from outside (e.g. the page reloaded after saving), so kept messages no longer apply.
+      this.#keptMessages.clear();
+    }
+    this.#setValue(incoming);
   }
   public override get value(): OptionalityValue | undefined {
     return this.#value;
   }
   #value?: OptionalityValue;
+
+  /** Sets the value from this editor, e.g. its toggle or the wrapped editor, which keeps kept messages. */
+  #setValue(value: OptionalityValue | undefined) {
+    this.#value = value;
+    this.#syncInnerElement();
+  }
 
   @property({ attribute: false })
   public set config(config: UmbPropertyEditorConfigCollection | undefined) {
@@ -83,6 +91,10 @@ export class OptionalityPropertyEditorElement
   @state()
   private _problem?: string;
 
+  /** The wrapped editor's UI, for its property actions (e.g. a Block List's copy, paste and sort). */
+  @state()
+  private _innerEditorUiAlias?: string;
+
   /** The property's own label, so the toggle can be named after it for screen readers. */
   @state()
   private _propertyLabel?: string;
@@ -92,6 +104,9 @@ export class OptionalityPropertyEditorElement
   /** Holds the validation of anything inside the wrapped editor (e.g. blocks), and reports it only while set. */
   readonly #innerValidation = new UmbValidationContext(this);
   #outerValidation?: typeof UMB_VALIDATION_CONTEXT.TYPE;
+  readonly #keptMessages = new KeptValidationMessages<
+    ReturnType<UmbValidationContext["messages"]["getNotFilteredMessages"]>[number]
+  >();
   #dataPath?: string;
   #formControl?: FormControl;
 
@@ -117,6 +132,12 @@ export class OptionalityPropertyEditorElement
       });
     }).skipHost();
   }
+
+  /**
+   * The property contexts Umbraco gives the wrapped editor's UI when it isn't wrapped, such as a block
+   * editor's clipboard and sort mode, which its block picker and property actions need.
+   */
+  #innerPropertyContexts?: UmbExtensionsApiInitializer<ManifestPropertyContext, "propertyContext">;
 
   readonly #dataTypeRepository = new UmbDataTypeDetailRepository(this);
   #innerDataTypeKey?: string;
@@ -173,9 +194,22 @@ export class OptionalityPropertyEditorElement
     this.#innerContext.setEditorDataSourceAlias(element.dataSourceAlias);
     this.#innerContext.setConfig(dataType.values);
     this.#setInnerElement(element);
+    this.#createInnerPropertyContexts(manifest.alias);
     // After the value, as Umbraco does: a Dropdown only lists a saved option its Data Type no longer has
     // if it has the value when it gets its config.
     element.config = new UmbPropertyEditorConfigCollection(dataType.values ?? []);
+  }
+
+  /** As `umb-property` does for its editor. They're provided here, where the wrapped editor finds its property context. */
+  #createInnerPropertyContexts(editorUiAlias: string) {
+    this.#innerPropertyContexts = new UmbExtensionsApiInitializer<ManifestPropertyContext, "propertyContext">(
+      this,
+      umbExtensionsRegistry,
+      "propertyContext",
+      [],
+      (manifest) => manifest.forPropertyEditorUis.includes(editorUiAlias),
+    );
+    this._innerEditorUiAlias = editorUiAlias;
   }
 
   #setProblem(problem: string) {
@@ -190,6 +224,11 @@ export class OptionalityPropertyEditorElement
       this._innerElement.removeEventListener(UmbValidationValidEvent.TYPE, this.#onInnerValidityChange);
       this._innerElement.destroy?.();
     }
+    this.#innerPropertyContexts?.destroy();
+    this.#innerPropertyContexts = undefined;
+    // Messages kept for the previous wrapped editor don't apply to another one.
+    this.#keptMessages.clear();
+    this._innerEditorUiAlias = undefined;
     this._innerElement = element;
     this.#innerContext.setEditor(element);
     if (this._innerElement) {
@@ -212,9 +251,14 @@ export class OptionalityPropertyEditorElement
   }
 
   #syncInnerValidation() {
-    if (this.#dataPath) {
-      const outer = this.#value?.hasValue ? this.#outerValidation : undefined;
-      this.#innerValidation.inheritFrom(outer, `${this.#dataPath}.value`);
+    if (!this.#dataPath) {
+      return;
+    }
+    const outer = this.#value?.hasValue ? this.#outerValidation : undefined;
+    const restore = this.#keptMessages.sync(!!outer, () => this.#innerValidation.messages.getNotFilteredMessages());
+    this.#innerValidation.inheritFrom(outer, `${this.#dataPath}.value`);
+    if (restore) {
+      this.#innerValidation.messages.addMessageObjects(restore);
     }
   }
 
@@ -239,7 +283,7 @@ export class OptionalityPropertyEditorElement
 
   #onInnerChange = (event: Event) => {
     const inner = event.target as UmbPropertyEditorUiElement;
-    this.value = { hasValue: true, value: inner.value };
+    this.#setValue({ hasValue: true, value: inner.value });
     this.dispatchEvent(new UmbChangeEvent());
   };
 
@@ -252,14 +296,14 @@ export class OptionalityPropertyEditorElement
 
   #onInnerContextValue(value: unknown) {
     // An editor can do this while loading, to tidy up its value, so it mustn't turn "Has value" on.
-    this.value = { hasValue: this.#value?.hasValue ?? false, value };
+    this.#setValue({ hasValue: this.#value?.hasValue ?? false, value });
     this.dispatchEvent(new UmbChangeEvent());
   }
 
   async #onHasValueChange(event: Event) {
     const hasValue = (event.target as HTMLInputElement).checked;
     // Preserve the last inner value on uncheck so re-checking restores the editor's draft.
-    this.value = { hasValue, value: this.#value?.value };
+    this.#setValue({ hasValue, value: this.#value?.value });
     this.dispatchEvent(new UmbChangeEvent());
 
     if (hasValue) {
@@ -304,6 +348,12 @@ export class OptionalityPropertyEditorElement
           @change=${this.#onHasValueChange}
         ></uui-toggle>
         ${hasValue || !this._innerElement ? nothing : html`<span class="hint">${this.localize.term("optionality_notSet")}</span>`}
+        ${hasValue && this._innerEditorUiAlias
+          ? html`<umb-property-action-menu
+              id="action-menu"
+              .propertyEditorUiAlias=${this._innerEditorUiAlias}
+            ></umb-property-action-menu>`
+          : nothing}
       </div>
       ${this._problem ? html`<p class="problem">${this._problem}</p>` : nothing}
       <div class=${hasValue ? "inner" : "inner unset"}>${this._innerElement}</div>
@@ -323,6 +373,16 @@ export class OptionalityPropertyEditorElement
          has a negative top margin, and would otherwise catch clicks meant for the toggle. */
       position: relative;
       z-index: 1;
+    }
+    /* The wrapped editor's property actions, shown on hover as umb-property shows its own. */
+    #action-menu {
+      margin-left: auto;
+      opacity: 0;
+      transition: opacity 90ms;
+    }
+    :host(:hover) #action-menu,
+    :host(:focus-within) #action-menu {
+      opacity: 1;
     }
     .hint {
       color: var(--uui-color-text-alt);

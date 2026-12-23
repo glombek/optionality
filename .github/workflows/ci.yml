@@ -39,6 +39,11 @@ jobs:
       - name: Test
         run: dotnet test Umbraco.Community.Optionality.slnx -c Release --no-build
 
+      # The backoffice client's tests. The build above ran npm ci.
+      - name: Test the client
+        run: npm test
+        working-directory: src/Umbraco.Community.Optionality/Client
+
   # Tests the package as built above against the latest Umbraco it supports, as a site on it would run it.
   latest-umbraco:
     runs-on: ubuntu-latest
