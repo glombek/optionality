@@ -148,7 +148,7 @@ Existing values are kept as they were saved:
 ## Limitations
 
 - **Block List, Block Grid and Single Block** work in the backoffice: adding blocks, copying and pasting them (including a block that holds a wrapped block editor), sort mode, dragging blocks to a new order, and validation errors on the fields inside blocks. Their blocks render with their element models, as the Demo's blocks page shows. Duplicating a page keeps a wrapped block editor's block keys, where Umbraco gives an unwrapped one's blocks new keys. Block editors with culture-variant element types haven't been tested yet ([#20](https://github.com/glombek/optionality/issues/20)).
-- **Rich text** works, including blocks in it: inserting and editing blocks from the toolbar, copying a block that holds wrapped rich text, and validation errors on the blocks' fields. Its blocks render with their partial views in `Views/Partials/richtext/Components/`, as unwrapped, and come out as `{ "markup": …, "blocks": [ … ] }` in the Delivery API. As with block editors, duplicating a page keeps the wrapped rich text's block keys.
+- **Rich text** works, including blocks in it: inserting and editing blocks from the toolbar, and validation errors on the blocks' fields. Its blocks render with their partial views in `Views/Partials/richtext/Components/`, as unwrapped, and come out as `{ "markup": …, "blocks": [ … ] }` in the Delivery API. Copying a block that holds wrapped rich text should give the rich text's blocks new keys, as unwrapped: that's tested against Umbraco's own code, but hasn't been tried in the backoffice. Duplicating a page keeps the wrapped rich text's block keys, as it does for wrapped block editors.
 - **Segments** haven't been tested ([#4](https://github.com/glombek/optionality/issues/4)).
 
 The [roadmap](https://github.com/glombek/optionality/issues/16) tracks what's planned.
@@ -170,7 +170,7 @@ dotnet run
 
 The sample page's **Tags and lists** group has Tags, a Dropdown, a multiple Dropdown, a Checkbox list and a Radiobox, with coffee options and their own tag group, from `DemoSite/ListEditorsDemoSeeder.cs`. The page also lists the tags Umbraco has recorded for the group.
 
-**Blocks demo**, under the sample page, wraps a Block List with two block types, a Block List with inline editing, a Block Grid and a Single Block, with an unwrapped Block List to compare, and an unwrapped Block List whose block holds a wrapped Block List. It also has Rich Text with blocks, whose toolbar inserts a callout block. Its quote blocks have a mandatory field, and an author that must start with a capital letter, and the callout's heading is mandatory, to try validation.
+**Blocks demo**, under the sample page, wraps a Block List with two block types, a Block List with inline editing, a Block Grid and a Single Block, with an unwrapped Block List to compare, and an unwrapped Block List whose block holds a wrapped Block List. It also has Rich Text with blocks, whose toolbar inserts a callout block. On a database created before this was added to the demo, it's added on the next start, with a callout in it, and the page is republished if it had no unpublished changes. Its quote blocks have a mandatory field, and an author that must start with a capital letter, and the callout's heading is mandatory, to try validation.
 
 A second page, **Variant demo**, adds a Danish language and culture-variant Optionality properties. Its page shows each property's value per culture.
 
