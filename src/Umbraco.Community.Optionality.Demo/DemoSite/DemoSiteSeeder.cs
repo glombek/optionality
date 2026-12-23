@@ -47,6 +47,8 @@ public class DemoSiteSeeder(
     private const string BlockListDataTypeName = "Optionality Demo Block List";
     private const string SingleLinkDataTypeName = "Single Link";
     private const string QuoteElementTypeAlias = "optionalityDemoQuote";
+    private const string NestedElementTypeAlias = "optionalityDemoNested";
+    private const string NestedBlockListDataTypeName = "Optionality Demo Block List (nested)";
     private const string TreepickerDataTypeName = "Multinode Treepicker";
     private const string SingleNodeTreepickerDataTypeName = "Single Node Treepicker";
 
@@ -636,6 +638,23 @@ public class DemoSiteSeeder(
             "content",
             "Content");
 
+        // A Block List (not wrapped) whose block holds a wrapped Block List, to try copying such a block.
+        IContentType nested = contentTypeService.Get(NestedElementTypeAlias) ?? await CreateNestedElementTypeAsync();
+        IDataType nestedList = (await dataTypeService.GetAllAsync()).FirstOrDefault(d => d.Name == NestedBlockListDataTypeName)
+            ?? await CreateDataTypeAsync(
+                NestedBlockListDataTypeName,
+                UmbracoConstants.PropertyEditors.Aliases.BlockList,
+                "Umb.PropertyEditorUi.BlockList",
+                new() { ["blocks"] = new[] { BlockType(nested.Key, "Nested blocks") } });
+        blocksType.AddPropertyType(
+            new PropertyType(shortStringHelper, nestedList, "blockListNested")
+            {
+                Name = "Block List holding a wrapped Block List",
+                Description = $"\"{NestedBlockListDataTypeName}\", not wrapped, whose block holds an Optionality-wrapped Block List.",
+            },
+            "content",
+            "Content");
+
         blocksType.AllowedTemplates = [template];
         blocksType.SetDefaultTemplate(template);
         Check(await contentTypeService.CreateAsync(blocksType, User), "blocks Document Type");
@@ -671,6 +690,22 @@ public class DemoSiteSeeder(
         return element;
     }
 
+    /// <summary>An element type with an Optionality-wrapped Block List, for a block that holds blocks.</summary>
+    private async Task<IContentType> CreateNestedElementTypeAsync()
+    {
+        IDataType wrapped = (await dataTypeService.GetAllAsync()).First(d => d.Name == $"Optional {BlockEditors[0].DataType}");
+        var element = new ContentType(shortStringHelper, UmbracoConstants.System.Root)
+        {
+            Alias = NestedElementTypeAlias,
+            Name = "Optionality Demo Nested Blocks",
+            Icon = "icon-layers",
+            IsElement = true,
+        };
+        element.AddPropertyType(new PropertyType(shortStringHelper, wrapped, "blocks") { Name = "Blocks" }, "content", "Content");
+        Check(await contentTypeService.CreateAsync(element, User), "nested blocks element type");
+        return element;
+    }
+
     private async Task<IDataType> CreateDataTypeAsync(string name, string editorAlias, string editorUiAlias, Dictionary<string, object> configuration)
     {
         var dataType = new DataType(propertyEditors[editorAlias]!, configurationSerializer)
@@ -692,6 +727,20 @@ public class DemoSiteSeeder(
         foreach (IPropertyType propertyType in blocksType.PropertyTypes)
         {
             IDataType? optional = await dataTypeService.GetAsync(propertyType.DataTypeKey);
+            if (propertyType.Alias == "blockListNested" && optional is not null
+                && (await dataTypeService.GetAllAsync()).FirstOrDefault(d => d.Name == BlockEditors[0].DataType) is { } wrappedList)
+            {
+                var envelope = new JsonObject
+                {
+                    ["hasValue"] = true,
+                    ["value"] = BlockValue(wrappedList.EditorAlias, Text(textKey, "A text block in a wrapped Block List")),
+                    ["dataType"] = wrappedList.Key,
+                };
+                Guid nestedKey = contentTypeService.Get(NestedElementTypeAlias)!.Key;
+                page.SetValue(propertyType.Alias, BlockValue(optional.EditorAlias, Element(nestedKey, new JsonObject { ["alias"] = "blocks", ["value"] = envelope })).ToJsonString());
+                continue;
+            }
+
             if (propertyType.Alias == "blockListNotWrapped" && optional is not null)
             {
                 page.SetValue(propertyType.Alias, BlockValue(optional.EditorAlias, Text(textKey, "A text block, not wrapped"), Quote(quoteKey, "A quote block, not wrapped", "Mary")).ToJsonString());

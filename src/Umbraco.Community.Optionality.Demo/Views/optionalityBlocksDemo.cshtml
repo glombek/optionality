@@ -3,7 +3,7 @@
 @inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage
 @{
     Layout = null;
-    string[] aliases = ["blockListTwoTypes", "blockListInline", "blockGrid", "singleBlock", "blockListNotWrapped"];
+    string[] aliases = ["blockListTwoTypes", "blockListInline", "blockGrid", "singleBlock", "blockListNotWrapped", "blockListNested"];
 }
 @functions {
     // Not set is null. A Single Block is an Optional<T>, as it has no empty value.
@@ -15,8 +15,16 @@
         IEnumerable<IBlockReference<IPublishedElement, IPublishedElement>> blocks when !blocks.Any() => "set to nothing (no blocks)",
         IEnumerable<IBlockReference<IPublishedElement, IPublishedElement>> blocks => string.Join("; ", blocks.Select(Describe)),
         IBlockReference<IPublishedElement, IPublishedElement> block => $"{block.Content.ContentType.Alias}: "
-            + string.Join(", ", block.Content.Properties.Select(p => $"{p.Alias} = \"{p.GetValue()}\"")),
+            + string.Join(", ", block.Content.Properties.Select(p => $"{p.Alias} = {DescribeField(p.GetValue())}")),
         _ => value.ToString() ?? string.Empty,
+    };
+
+    // A block's field: text in quotes, and blocks (e.g. a wrapped Block List in a block) in brackets.
+    private static string DescribeField(object? value) => value switch
+    {
+        null => "null",
+        IEnumerable<IBlockReference<IPublishedElement, IPublishedElement>> => $"[{Describe(value)}]",
+        _ => $"\"{value}\"",
     };
 }
 <!doctype html>
