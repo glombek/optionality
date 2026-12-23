@@ -18,7 +18,7 @@ In Razor, an Optionality property is `null` when it isn't set, so `??` falls bac
 dotnet add package Umbraco.Community.Optionality
 ```
 
-It supports Umbraco 18.
+It supports Umbraco 17.
 
 ## Set up
 

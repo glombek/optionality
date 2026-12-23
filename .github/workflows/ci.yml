@@ -51,4 +51,4 @@ jobs:
 
       # The tests don't use the backoffice client, so it isn't built.
       - name: Test
-        run: dotnet test tests/Umbraco.Community.Optionality.Tests -c Release "-p:UmbracoTestVersion=18.*" -p:OptionalityBuildClient=false
+        run: dotnet test tests/Umbraco.Community.Optionality.Tests -c Release "-p:UmbracoTestVersion=17.*" -p:OptionalityBuildClient=false

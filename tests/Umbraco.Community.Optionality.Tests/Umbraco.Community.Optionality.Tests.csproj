@@ -14,7 +14,7 @@
   </ItemGroup>
 
   <!--
-    The package is built against the lowest Umbraco it supports. -p:UmbracoTestVersion=18.4.0 runs the
+    The package is built against the lowest Umbraco it supports. -p:UmbracoTestVersion=17.9.0 runs the
     tests against a later one instead, with the package as built, as a site on it would.
   -->
   <ItemGroup Condition="'$(UmbracoTestVersion)' != ''">

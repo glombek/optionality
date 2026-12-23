@@ -58,6 +58,10 @@ public class OptionalityDataValueEditorListTests
         innerDataType.DatabaseType.Returns(ValueStorageType.Ntext);
         innerDataType.ConfigurationObject.Returns(innerConfiguration);
         _dataTypeService.GetAsync(InnerKey).Returns(innerDataType);
+        // Umbraco 17's Tags editor looks its configuration up by id.
+#pragma warning disable CS0618
+        _dataTypeService.GetDataType(31).Returns(innerDataType);
+#pragma warning restore CS0618
 
         IDataType outerDataType = Substitute.For<IDataType>();
         outerDataType.Key.Returns(OuterKey);
