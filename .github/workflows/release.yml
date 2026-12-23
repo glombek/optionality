@@ -37,11 +37,31 @@ jobs:
           fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
+      # The versions in the repo are placeholders; the tag is the only real one.
+      - name: Stamp the version everywhere
+        working-directory: src/Umbraco.Community.Optionality
+        run: |
+          sed -i -E "s|<Version>[^<]*</Version>|<Version>$VERSION</Version>|" Umbraco.Community.Optionality.csproj
+          grep -q "<Version>$VERSION</Version>" Umbraco.Community.Optionality.csproj
+
+          (cd Client && npm version "$VERSION" --no-git-tag-version --allow-same-version)
+
+          # The backoffice's Installed packages list shows this; Umbraco doesn't read the assembly's version.
+          node -e '
+            const fs = require("fs");
+            const path = "Client/public/umbraco-package.json";
+            const manifest = JSON.parse(fs.readFileSync(path, "utf8"));
+            fs.writeFileSync(path, JSON.stringify({ ...manifest, version: process.env.VERSION }, null, 2) + "\n");
+          '
+          grep -q "\"version\": \"$VERSION\"" Client/public/umbraco-package.json
+
+          git diff --stat
+
       - name: Test
         run: dotnet test Umbraco.Community.Optionality.slnx -c Release
 
       - name: Pack
-        run: dotnet pack src/Umbraco.Community.Optionality -c Release -p:Version=$VERSION -o artifacts
+        run: dotnet pack src/Umbraco.Community.Optionality -c Release -o artifacts
 
       - uses: actions/upload-artifact@v4
         with:

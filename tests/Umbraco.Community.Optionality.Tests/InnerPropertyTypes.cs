@@ -22,10 +22,20 @@ internal static class InnerPropertyTypes
         IPublishedContentTypeFactory contentTypeFactory,
         int innerDataTypeId,
         Dictionary<string, Type> modelTypes,
+        params IPropertyValueConverter[] converters) =>
+        Setup(contentTypeFactory, innerDataTypeId, InnerEditorAlias, null, modelTypes, converters);
+
+    /// <summary>For a wrapped Data Type of a real editor, such as a Multi URL Picker, with its configuration.</summary>
+    public static void Setup(
+        IPublishedContentTypeFactory contentTypeFactory,
+        int innerDataTypeId,
+        string editorAlias,
+        object? configuration,
+        Dictionary<string, Type> modelTypes,
         params IPropertyValueConverter[] converters)
     {
         contentTypeFactory.GetDataType(innerDataTypeId).Returns(
-            new PublishedDataType(innerDataTypeId, InnerEditorAlias, InnerEditorAlias, new Lazy<object?>(() => null)));
+            new PublishedDataType(innerDataTypeId, editorAlias, editorAlias, new Lazy<object?>(() => configuration)));
 
         var collection = new PropertyValueConverterCollection(() => converters);
         IPublishedModelFactory modelFactory = Substitute.For<IPublishedModelFactory>();

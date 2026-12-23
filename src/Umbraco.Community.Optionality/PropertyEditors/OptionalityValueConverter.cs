@@ -128,6 +128,20 @@ public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryAp
 
         // ClrType is ModelClrType with Models Builder's placeholders replaced by the real model types.
         Type wrapped = inner.ClrType ?? inner.ModelClrType;
+        if (optional && value is not null && !(wrapped.NullableUnderlyingType() ?? wrapped).IsInstanceOfType(value))
+        {
+            // The wrapped converter gave something that isn't its own type, so it can't go in an
+            // Optional<T>: e.g. a single-item Multinode Treepicker outside a request gives its UDIs.
+            // As above, it's still set, but to nothing.
+            _logger.LogWarning(
+                "The wrapped Data Type of the Optionality property {Alias} on {Owner} gave a {ValueType}, not a {WrappedType}; using no value",
+                propertyType.Alias,
+                owner.Key,
+                value.GetType(),
+                wrapped);
+            value = null;
+        }
+
         value ??= _emptyValues.GetEmptyValue(inner);
         return optional
             ? Activator.CreateInstance(typeof(Optional<>).MakeGenericType(wrapped), [value])
@@ -223,7 +237,7 @@ public class OptionalityValueConverter : PropertyValueConverterBase, IDeliveryAp
     private bool UsesDeliveryApiOptional(IPublishedPropertyType wrapped) => _alwaysReturnOptional || !_emptyValues.HasDeliveryApiEmptyValue(wrapped);
 
     private static Type MakeNullable(Type type) =>
-        type.IsValueType && Nullable.GetUnderlyingType(type) is null ? typeof(Nullable<>).MakeGenericType(type) : type;
+        type.IsValueType && type.NullableUnderlyingType() is null ? typeof(Nullable<>).MakeGenericType(type) : type;
 
     // A class, as ConditionalWeakTable needs one, and null (no wrapped Data Type) is cached too.
     private sealed record InnerResolution(IPublishedPropertyType? Inner);

@@ -64,9 +64,13 @@ Optionality asks each wrapped Data Type's converter what it gives for no value, 
 @((Model.PageOverride?.Value ?? Model.Page)?.Name)              @* "set to nothing" falls back too *@
 ```
 
+**Pickers:** a single Media Picker is an `Optional<MediaWithCrops>` and a Single Link an `Optional<Link>`, so `??` works for them: `(Model.HeroOverride ?? Model.Hero)?.Url()`. Multiple Media Pickers, Multi URL Pickers and Multinode Treepickers are lists (`IEnumerable<MediaWithCrops>?`, `IEnumerable<Link>?`, `IEnumerable<IPublishedContent>?`), which are empty when set to nothing. A Multinode Treepicker limited to one item is an `Optional<IPublishedContent>`, so it needs `is { } o ? o.Value : …` as above. A picker's references (such as "Used by" on a picked media item) are only tracked while "Has value" is on.
+
 **Careful:** the conversion also lets `Link? link = Model.LinkOverride;` compile, which turns "not set" into `null`, the same as "set to nothing". Keep the `Optional<Link>` if you need the difference.
 
 `Optional<T>` has `Value`, equality and `ToString()`, and nothing else. `@Model.LinkOverride` writes what the value would on its own: HTML such as rich text as it is, and anything else encoded.
+
+**Tags, Dropdowns and lists:** Tags, a Checkbox list and a multiple Dropdown are `IEnumerable<string>?`, which are empty when set to nothing, so `Model.Tags ?? ["house blend"]` falls back only when not set. A single Dropdown is a `string?`, which is `""` when set to nothing. A Radiobox is an `Optional<string>`, as a plain one is `null` with nothing selected (once an option is picked, the editor can't clear it, as unwrapped). A wrapped Tags editor uses its own Data Type's tag group and storage type, and the page's tags are only in Umbraco's tag store (`ITagQuery`, and the backoffice's tag suggestions) while "Has value" is on.
 
 ### Always return `Optional<T>`
 
@@ -158,15 +162,17 @@ cd ../../Umbraco.Community.Optionality.Demo
 dotnet run
 ```
 
-- The sample page is at http://localhost:56156/. It lists every Optionality property with its type, whether it's set, and its value.
+- The sample page is at http://localhost:56156/. It lists every Optionality property with its type, whether it's set, and its value. It includes the pickers: a Media Picker (holding one of two small images the demo adds to the media library) and a Multiple Media Picker (holding both), a Multi URL Picker, a Single Link (a Multi URL Picker limited to one link), a Multinode Treepicker, and a Single Node Treepicker (a Multinode Treepicker limited to one item).
 - The backoffice is at https://localhost:44323/umbraco. Log in as `admin@example.com` with password `1234567890`.
 - To start again, stop the site and delete `src/Umbraco.Community.Optionality.Demo/umbraco/Data/Umbraco.sqlite.db*`.
+
+The sample page's **Tags and lists** group has Tags, a Dropdown, a multiple Dropdown, a Checkbox list and a Radiobox, with coffee options and their own tag group, from `DemoSite/ListEditorsDemoSeeder.cs`. The page also lists the tags Umbraco has recorded for the group.
 
 A second page, **Variant demo**, adds a Danish language and culture-variant Optionality properties. Its page shows each property's value per culture.
 
 **Harbour Coffee** is a small example site. Its home page holds the site's settings (a title suffix, an announcement banner, a header button and a delivery charge), and each page can override them with Optionality properties. The overrides that need Optionality are the empty ones: the order page turns off the banner and the header button, the subscription page makes delivery free with a charge of 0, and a campaign page drops the title suffix. Each page shows how its settings were worked out.
 
-The schema and sample content come from `DemoSite/DemoSiteSeeder.cs`, which only creates what's missing, so backoffice changes survive restarts.
+The schema and sample content come from `DemoSite/DemoSiteSeeder.cs`, which only creates what's missing, so backoffice changes survive restarts. On an existing database it also adds demo properties added since (so a demo property deleted from the Document Type comes back on restart) and fills in pickers that have never had a value; the page is only republished if it had no unpublished changes.
 
 The pages use Models Builder models, in `SourceCodeAuto` mode: they're written to `src/Umbraco.Community.Optionality.Demo/umbraco/models` when a Document Type changes, and committed, so rebuild after changing the schema.
 

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Umbraco.Cms.Core.Models.PublishedContent;
@@ -15,10 +16,19 @@ internal static class TestConverters
         IPublishedContentTypeFactory contentTypeFactory,
         bool alwaysReturnOptional = false,
         params IOptionalityEmptyValueProvider[] providers) =>
+        Create(dataTypeService, contentTypeFactory, NullLogger<OptionalityValueConverter>.Instance, alwaysReturnOptional, providers);
+
+    /// <summary>As above, logging to <paramref name="logger"/>.</summary>
+    public static OptionalityValueConverter Create(
+        IDataTypeService dataTypeService,
+        IPublishedContentTypeFactory contentTypeFactory,
+        ILogger<OptionalityValueConverter> logger,
+        bool alwaysReturnOptional = false,
+        params IOptionalityEmptyValueProvider[] providers) =>
         new(
             dataTypeService,
             contentTypeFactory,
-            NullLogger<OptionalityValueConverter>.Instance,
+            logger,
             new EditorEmptyValues(
                 new OptionalityEmptyValueProviderCollection(() => [.. providers, new BuiltInEmptyValueProvider()]),
                 NullLogger<EditorEmptyValues>.Instance),

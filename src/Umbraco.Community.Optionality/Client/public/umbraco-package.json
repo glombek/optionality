@@ -1,7 +1,6 @@
 {
   "id": "Umbraco.Community.Optionality",
   "name": "Umbraco.Community.Optionality",
-  "version": "0.0.0",
   "allowTelemetry": true,
   "extensions": [
     {
