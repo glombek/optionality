@@ -32,11 +32,13 @@ public class OptionalityValueConverterBlockTests
     private static readonly Guid TextTypeKey = Guid.NewGuid();
     private static readonly Guid QuoteTypeKey = Guid.NewGuid();
     private static readonly Guid SectionTypeKey = Guid.NewGuid();
+    private static readonly Guid SettingsTypeKey = Guid.NewGuid();
     private static readonly Guid AreaKey = Guid.NewGuid();
     private static readonly Guid FirstKey = Guid.NewGuid();
     private static readonly Guid SecondKey = Guid.NewGuid();
     private static readonly Guid SectionKey = Guid.NewGuid();
     private static readonly Guid InAreaKey = Guid.NewGuid();
+    private static readonly Guid SettingsKey = Guid.NewGuid();
     private const int InnerId = 42;
 
     /// <summary>Each block's element type.</summary>
@@ -46,6 +48,7 @@ public class OptionalityValueConverterBlockTests
         [SecondKey] = QuoteTypeKey,
         [SectionKey] = SectionTypeKey,
         [InAreaKey] = TextTypeKey,
+        [SettingsKey] = SettingsTypeKey,
     };
 
     private readonly IDataTypeService _dataTypeService = Substitute.For<IDataTypeService>();
@@ -53,6 +56,12 @@ public class OptionalityValueConverterBlockTests
     private readonly IPublishedElement _owner = Substitute.For<IPublishedElement>();
     private readonly ListLogger<OptionalityValueConverter> _log = new();
     private readonly IJsonSerializer _json = new SystemTextJsonSerializer(new DefaultJsonSerializerEncoderFactory());
+
+    /// <summary>Each preview flag Umbraco's block converter built an element with.</summary>
+    private readonly List<bool?> _previews = [];
+
+    /// <summary>The text field each element was built with, by block key, for its model.</summary>
+    private readonly Dictionary<Guid, string?> _texts = [];
 
     /// <summary>A compiled model for an element type with a text field, as Models Builder generates.</summary>
     public class TextBlock(IPublishedElement content, string? text) : PublishedElementModel(content, Substitute.For<IPublishedValueFallback>())
@@ -69,11 +78,18 @@ public class OptionalityValueConverterBlockTests
     /// <summary>A Block Grid block with an area.</summary>
     public class SectionBlock(IPublishedElement content) : PublishedElementModel(content, Substitute.For<IPublishedValueFallback>());
 
+    /// <summary>A settings element type's compiled model.</summary>
+    public class BlockSettings(IPublishedElement content, string? text) : PublishedElementModel(content, Substitute.For<IPublishedValueFallback>())
+    {
+        public string? Theme { get; } = text;
+    }
+
     private static readonly Dictionary<Guid, (string Alias, Type Model)> ElementTypes = new()
     {
         [TextTypeKey] = ("textBlock", typeof(TextBlock)),
         [QuoteTypeKey] = ("quoteBlock", typeof(QuoteBlock)),
         [SectionTypeKey] = ("sectionBlock", typeof(SectionBlock)),
+        [SettingsTypeKey] = ("blockSettings", typeof(BlockSettings)),
     };
 
     private static JsonObject Block(Guid key, Guid contentTypeKey, string? text) => new()
@@ -95,11 +111,18 @@ public class OptionalityValueConverterBlockTests
     private static JsonArray Layout(params Guid[] keys) => new(keys.Select(k => (JsonNode)new JsonObject { ["contentKey"] = k }).ToArray());
 
 
-    private static JsonObject BlockListValue() => BlockValue(
-        UmbracoAliases.BlockList,
-        Layout(FirstKey, SecondKey),
-        Block(FirstKey, TextTypeKey, "A text block"),
-        Block(SecondKey, QuoteTypeKey, "A quote block"));
+    /// <summary>A text block with settings, then a quote block.</summary>
+    private static JsonObject BlockListValue()
+    {
+        JsonObject value = BlockValue(
+            UmbracoAliases.BlockList,
+            Layout(FirstKey, SecondKey),
+            Block(FirstKey, TextTypeKey, "A text block"),
+            Block(SecondKey, QuoteTypeKey, "A quote block"));
+        value["layout"]![UmbracoAliases.BlockList]![0]!["settingsKey"] = SettingsKey;
+        value["settingsData"] = new JsonArray(Block(SettingsKey, SettingsTypeKey, "dark"));
+        return value;
+    }
 
 
     /// <summary>A Block Grid with a section block across the grid, holding a text block in its area, then a quote block.</summary>
@@ -148,7 +171,7 @@ public class OptionalityValueConverterBlockTests
         {
             UmbracoAliases.BlockList => ((object)new BlockListConfiguration
             {
-                Blocks = [new() { ContentElementTypeKey = TextTypeKey }, new() { ContentElementTypeKey = QuoteTypeKey }],
+                Blocks = [new() { ContentElementTypeKey = TextTypeKey, SettingsElementTypeKey = SettingsTypeKey }, new() { ContentElementTypeKey = QuoteTypeKey }],
             }, (IPropertyValueConverter)new BlockListPropertyValueConverter(
                 Substitute.For<IProfilingLogger>(),
                 blocks,
@@ -223,13 +246,27 @@ public class OptionalityValueConverterBlockTests
     /// Umbraco's block converter, which builds each block's element with a stand-in for the published cache,
     /// giving the element type's compiled model, as Umbraco's does with Models Builder's models.
     /// </summary>
-    private static BlockEditorConverter BlockEditorConverter(
+    private BlockEditorConverter BlockEditorConverter(
         out IVariationContextAccessor variationContext,
         out BlockEditorVarianceHandler variance,
         out ILanguageService languages)
     {
         IPublishedModelFactory models = Substitute.For<IPublishedModelFactory>();
         models.GetModelType(Arg.Any<string>()).Returns(call => ElementTypes.Values.Single(t => t.Alias == call.Arg<string>()).Model);
+
+        // Models Builder's factory: the element type's compiled model, wrapping the element.
+        models.CreateModel(Arg.Any<IPublishedElement>()).Returns(call =>
+        {
+            IPublishedElement element = call.Arg<IPublishedElement>();
+            string? text = _texts[element.Key];
+            return ElementTypes[element.ContentType.Key].Model switch
+            {
+                Type t when t == typeof(TextBlock) => new TextBlock(element, text),
+                Type t when t == typeof(QuoteBlock) => new QuoteBlock(element, text),
+                Type t when t == typeof(BlockSettings) => new BlockSettings(element, text),
+                _ => new SectionBlock(element),
+            };
+        });
 
         IPublishedContentTypeCache contentTypes = Substitute.For<IPublishedContentTypeCache>();
         Dictionary<Guid, IPublishedContentType> types = [];
@@ -260,19 +297,15 @@ public class OptionalityValueConverterBlockTests
             elementsByKey[key] = element;
         }
 
+        // Builds each block's element from its data, and its model with the model factory, as Umbraco's
+        // published element service does, recording the preview flag it's given.
         IBlockElementService elements = Substitute.For<IBlockElementService>();
         elements.BuildElementAsync(Arg.Any<BlockItemData>(), Arg.Any<bool?>()).Returns(call =>
         {
             BlockItemData data = call.Arg<BlockItemData>();
-            IPublishedElement element = elementsByKey[data.Key];
-            string? text = data.Values.SingleOrDefault(v => v.Alias == "text")?.Value as string;
-            IPublishedElement model = ElementTypes[data.ContentTypeKey].Model switch
-            {
-                Type t when t == typeof(TextBlock) => new TextBlock(element, text),
-                Type t when t == typeof(QuoteBlock) => new QuoteBlock(element, text),
-                _ => new SectionBlock(element),
-            };
-            return Task.FromResult<IPublishedElement?>(model);
+            _previews.Add(call.Arg<bool?>());
+            _texts[data.Key] = data.Values.SingleOrDefault(v => v.Alias == "text")?.Value as string;
+            return Task.FromResult<IPublishedElement?>(models.CreateModel(elementsByKey[data.Key]));
         });
 
         languages = Substitute.For<ILanguageService>();
@@ -294,16 +327,16 @@ public class OptionalityValueConverterBlockTests
         return builder;
     }
 
-    private object? Convert((OptionalityValueConverter Converter, IPublishedPropertyType Outer) property, string stored)
+    private object? Convert((OptionalityValueConverter Converter, IPublishedPropertyType Outer) property, string stored, bool preview = false)
     {
-        object? inter = property.Converter.ConvertSourceToIntermediate(_owner, property.Outer, stored, false);
-        return property.Converter.ConvertIntermediateToObject(_owner, property.Outer, PropertyCacheLevel.Element, inter, false);
+        object? inter = property.Converter.ConvertSourceToIntermediate(_owner, property.Outer, stored, preview);
+        return property.Converter.ConvertIntermediateToObject(_owner, property.Outer, PropertyCacheLevel.Element, inter, preview);
     }
 
-    private object? ConvertForDeliveryApi((OptionalityValueConverter Converter, IPublishedPropertyType Outer) property, string stored)
+    private object? ConvertForDeliveryApi((OptionalityValueConverter Converter, IPublishedPropertyType Outer) property, string stored, bool preview = false)
     {
-        object? inter = property.Converter.ConvertSourceToIntermediate(_owner, property.Outer, stored, false);
-        return property.Converter.ConvertIntermediateToDeliveryApiObject(_owner, property.Outer, PropertyCacheLevel.Element, inter, false, false);
+        object? inter = property.Converter.ConvertSourceToIntermediate(_owner, property.Outer, stored, preview);
+        return property.Converter.ConvertIntermediateToDeliveryApiObject(_owner, property.Outer, PropertyCacheLevel.Element, inter, preview, false);
     }
 
     private static string NotSet(JsonObject value) => new JsonObject { ["hasValue"] = false, ["value"] = value }.ToJsonString();
@@ -373,6 +406,59 @@ public class OptionalityValueConverterBlockTests
         Assert.Equal(
             [(FirstKey, "textBlock"), (SecondKey, "quoteBlock")],
             model.Items.Select(i => (i.Content.Id, i.Content.ContentType)));
+    }
+
+    [Fact]
+    public void BlockList_Set_HasItsSettings_WithTheirElementModel()
+    {
+        var property = Create(UmbracoAliases.BlockList);
+
+        var model = Assert.IsType<BlockListModel>(Convert(property, Stored(BlockListValue(), false)));
+
+        var item = Assert.IsAssignableFrom<BlockListItem<TextBlock, BlockSettings>>(model.First());
+        Assert.Equal(SettingsKey, item.SettingsKey);
+        Assert.Equal("dark", item.Settings.Theme);
+        Assert.Null(model.Last().Settings);
+    }
+
+    [Fact]
+    public void BlockList_InTheDeliveryApi_HasItsSettings()
+    {
+        var property = Create(UmbracoAliases.BlockList);
+
+        var model = Assert.IsType<ApiBlockListModel>(ConvertForDeliveryApi(property, Stored(BlockListValue(), false)));
+
+        Assert.Equal(SettingsKey, model.Items.First().Settings?.Id);
+        Assert.Null(model.Items.Last().Settings);
+    }
+
+    [Theory]
+    [InlineData(UmbracoAliases.BlockList, false)]
+    [InlineData(UmbracoAliases.BlockList, true)]
+    [InlineData(UmbracoAliases.BlockGrid, false)]
+    [InlineData(UmbracoAliases.BlockGrid, true)]
+    [InlineData(UmbracoAliases.SingleBlock, false)]
+    [InlineData(UmbracoAliases.SingleBlock, true)]
+    public void Blocks_AreBuiltForPreview_OnlyWhenThePropertyIs(string editorAlias, bool preview)
+    {
+        var property = Create(editorAlias);
+        string stored = Stored(
+            editorAlias switch
+            {
+                UmbracoAliases.BlockList => BlockListValue(),
+                UmbracoAliases.BlockGrid => BlockGridValue(),
+                _ => SingleBlockValue(),
+            },
+            false);
+
+        Assert.NotNull(Convert(property, stored, preview));
+        Assert.NotEmpty(_previews);
+        Assert.All(_previews, p => Assert.Equal(preview, p));
+
+        _previews.Clear();
+        Assert.NotNull(ConvertForDeliveryApi(property, stored, preview));
+        Assert.NotEmpty(_previews);
+        Assert.All(_previews, p => Assert.Equal(preview, p));
     }
 
     // Block Grid
