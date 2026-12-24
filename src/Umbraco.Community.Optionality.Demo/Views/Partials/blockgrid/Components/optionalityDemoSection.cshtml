@@ -1,0 +1,6 @@
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage<Umbraco.Cms.Core.Models.Blocks.BlockGridItem<OptionalityDemoSection>>
+@* A section with an area, whose blocks are rendered by blockgrid/areas.cshtml and area.cshtml. *@
+<div class="block section-block">
+    <h3>@Model.Content.Heading</h3>
+    @await Html.GetBlockGridItemAreasHtmlAsync(Model)
+</div>

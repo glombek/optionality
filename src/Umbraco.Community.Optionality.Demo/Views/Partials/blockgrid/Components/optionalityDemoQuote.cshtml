@@ -1,0 +1,8 @@
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage<Umbraco.Cms.Core.Models.Blocks.BlockGridItem<OptionalityDemoQuote>>
+<blockquote class="block quote-block">
+    <p>@Model.Content.Quote</p>
+    @if (!string.IsNullOrEmpty(Model.Content.Author))
+    {
+        <footer>@Model.Content.Author</footer>
+    }
+</blockquote>
