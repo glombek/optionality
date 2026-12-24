@@ -70,6 +70,14 @@ Optionality asks each wrapped Data Type's converter what it gives for no value, 
 
 `Optional<T>` has `Value`, equality and `ToString()`, and nothing else. `@Model.LinkOverride` writes what the value would on its own: HTML such as rich text as it is, and anything else encoded.
 
+**Block List, Block Grid and Single Block:** a Block List is a `BlockListModel?` and a Block Grid a `BlockGridModel?`, which are `BlockListModel.Empty` and `BlockGridModel.Empty` when set to nothing. A Single Block has no empty value, so it's an `Optional<BlockListItem>`, whose `Value` is `null` when set to nothing. Each block is its element type's Models Builder model, as unwrapped (e.g. a `BlockListItem<Quote>`), and Umbraco's helpers render them with your partial views as usual, a Block Grid with its areas:
+
+```cshtml
+@await Html.GetBlockListHtmlAsync(Model.Sections ?? Model.DefaultSections)  @* not set → the default; set to nothing → nothing *@
+@await Html.GetBlockGridHtmlAsync(Model.Grid)                               @* writes nothing when not set or set to nothing *@
+@if (Model.Hero is { } hero) { @await Html.GetBlockHtmlAsync(hero.Value) }  @* a Single Block: writes nothing when set to nothing *@
+```
+
 **Rich text** is an `IHtmlEncodedString?`, which is empty when set to nothing, so `@(Model.BannerOverride ?? Model.Banner)` writes the override's HTML even when it's empty. Blocks in it are rendered with their partial views in `Views/Partials/richtext/Components/`, as they are unwrapped.
 
 **Tags, Dropdowns and lists:** Tags, a Checkbox list and a multiple Dropdown are `IEnumerable<string>?`, which are empty when set to nothing, so `Model.Tags ?? ["house blend"]` falls back only when not set. A single Dropdown is a `string?`, which is `""` when set to nothing. A Radiobox is an `Optional<string>`, as a plain one is `null` with nothing selected (once an option is picked, the editor can't clear it, as unwrapped). A wrapped Tags editor uses its own Data Type's tag group and storage type, and the page's tags are only in Umbraco's tag store (`ITagQuery`, and the backoffice's tag suggestions) while "Has value" is on.
@@ -114,13 +122,15 @@ To change what a Data Type itself returns, such as an empty Numeric being `null`
 
 ## Content Delivery API
 
-The Content Delivery API follows the same rule as Razor (see the table in [Using the values in Razor](#using-the-values-in-razor)), with the wrapped Data Type's Delivery API values. A property that isn't set is `null`. When it's set, it's the wrapped Data Type's own value, and set to nothing is what it gives in the Delivery API when it's empty (e.g. `""`, `[]`, `{ "markup": "", "blocks": [] }`, `false` or `0`). Where that's `null`, as for a single Content Picker, or it's a date, the value is wrapped in an object instead, as Razor wraps it in an `Optional<T>`. The Delivery API gives some Data Types a different type from Razor: Media Pickers and Multi URL Pickers are always lists, so even a single one is `[]` when set to nothing.
+The Content Delivery API follows the same rule as Razor (see the table in [Using the values in Razor](#using-the-values-in-razor)), with the wrapped Data Type's Delivery API values. A property that isn't set is `null`. When it's set, it's the wrapped Data Type's own value, and set to nothing is what it gives in the Delivery API when it's empty (e.g. `""`, `[]`, `{ "markup": "", "blocks": [] }`, `{ "items": [] }` for a Block List, `false` or `0`). Where that's `null`, as for a single Content Picker, or it's a date, the value is wrapped in an object instead, as Razor wraps it in an `Optional<T>`. The Delivery API gives some Data Types a different type from Razor: Media Pickers and Multi URL Pickers are always lists, so even a single one is `[]` when set to nothing.
 
 ```json
 "subtitle": "",
 "isFeatured": null,
 "relatedLinks": [ { "url": "https://umbraco.com", "title": "Umbraco", "linkType": "External", … } ],
 "heroOverride": { "hasValue": true, "value": null },
+"sections": { "items": [ { "content": { "contentType": "quote", "id": "…", "properties": { … } }, "settings": null } ] },
+"hero": { "hasValue": true, "value": { "content": { "contentType": "quote", … }, "settings": null } },
 "pageOverride": { "hasValue": true, "value": { "name": "About us", "contentType": "page", … } }
 ```
 
@@ -131,7 +141,7 @@ The Content Delivery API follows the same rule as Razor (see the table in [Using
 
 ## Variants
 
-Optionality properties can vary by culture. "Has value" and the value are both stored per culture, and a shared (invariant) property is the same in every culture. Properties that share one Optionality Data Type can vary differently from each other. Segments haven't been tried yet, nor have block editors with variant element types inside Optionality (see #20).
+Optionality properties can vary by culture. "Has value" and the value are both stored per culture, and a shared (invariant) property is the same in every culture. Properties that share one Optionality Data Type can vary differently from each other. Segments haven't been tried yet, nor have block editors with culture-variant element types inside Optionality (see #4).
 
 ## Switching an existing property to Optionality
 
@@ -147,7 +157,9 @@ Existing values are kept as they were saved:
 
 ## Limitations
 
-- **Block List, Block Grid and Single Block** work in the backoffice: adding blocks, copying and pasting them (including a block that holds a wrapped block editor), sort mode, dragging blocks to a new order, and validation errors on the fields inside blocks. Their blocks render with their element models, as the Demo's blocks page shows. Duplicating a page keeps a wrapped block editor's block keys, where Umbraco gives an unwrapped one's blocks new keys. Block editors with culture-variant element types haven't been tested yet ([#20](https://github.com/glombek/optionality/issues/20)).
+- **Block List, Block Grid and Single Block** work in the backoffice: adding blocks, copying and pasting them (including a block that holds a wrapped block editor), sort mode, dragging blocks to a new order, and validation errors on the fields inside blocks. On the front end, their blocks come out of the published cache as their element types' Models Builder models and render with their partial views, a Block Grid with its areas, and the Delivery API gives their blocks as it does unwrapped (see [Using the values in Razor](#using-the-values-in-razor)); the Demo's blocks pages show each of them set, set to nothing and not set. Two gaps remain:
+  - Block editors with culture-variant element types haven't been tested yet ([#4](https://github.com/glombek/optionality/issues/4)).
+  - Duplicating a page keeps a wrapped block editor's block keys, where Umbraco gives an unwrapped one's blocks new keys.
 - **Rich text** works, including blocks in it: inserting and editing blocks from the toolbar, and validation errors on the blocks' fields. Its blocks render with their partial views in `Views/Partials/richtext/Components/`, as unwrapped, and come out as `{ "markup": …, "blocks": [ … ] }` in the Delivery API. Copying a block that holds wrapped rich text should give the rich text's blocks new keys, as unwrapped: that's tested against Umbraco's own code, but hasn't been tried in the backoffice. Duplicating a page keeps the wrapped rich text's block keys, as it does for wrapped block editors.
 - **Segments** haven't been tested ([#4](https://github.com/glombek/optionality/issues/4)).
 
@@ -170,7 +182,7 @@ dotnet run
 
 The sample page's **Tags and lists** group has Tags, a Dropdown, a multiple Dropdown, a Checkbox list and a Radiobox, with coffee options and their own tag group, from `DemoSite/ListEditorsDemoSeeder.cs`. The page also lists the tags Umbraco has recorded for the group.
 
-**Blocks demo**, under the sample page, wraps a Block List with two block types, a Block List with inline editing, a Block Grid and a Single Block, with an unwrapped Block List to compare, and an unwrapped Block List whose block holds a wrapped Block List. It also has Rich Text with blocks, whose toolbar inserts a callout block. On a database created before this was added to the demo, it's added on the next start, with a callout in it, and the page is republished if it had no unpublished changes. Its quote blocks have a mandatory field, and an author that must start with a capital letter, and the callout's heading is mandatory, to try validation.
+**Blocks demo**, under the sample page, wraps a Block List with two block types, a Block List with inline editing, a Block Grid and a Single Block, with an unwrapped Block List to compare, and an unwrapped Block List whose block holds a wrapped Block List. It also has Rich Text with blocks, whose toolbar inserts a callout block. On a database created before this was added to the demo, it's added on the next start, with a callout in it, and the page is republished if it had no unpublished changes. Its quote blocks have a mandatory field, and an author that must start with a capital letter, and the callout's heading is mandatory, to try validation. The page renders each block editor with its partial views in `Views/Partials/blocklist`, `blockgrid` and `singleblock`, from the Models Builder model, and the Block Grid has a section block with an area. Two more pages, **Blocks demo: set to nothing** and **Blocks demo: not set**, have every wrapped editor in that state. On a database created before these were added, they're added on the next start, and the section is put at the top of the first page's grid (republishing it if it had no unpublished changes).
 
 A second page, **Variant demo**, adds a Danish language and culture-variant Optionality properties. Its page shows each property's value per culture.
 
