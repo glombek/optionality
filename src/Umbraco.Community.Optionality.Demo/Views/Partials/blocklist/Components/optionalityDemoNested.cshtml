@@ -1,0 +1,12 @@
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage<Umbraco.Cms.Core.Models.Blocks.BlockListItem<OptionalityDemoNested>>
+@* A block holding a wrapped Block List, which is a BlockListModel?: null when it isn't set. *@
+<div class="block nested-block">
+    @if (Model.Content.Blocks is null)
+    {
+        <p class="none">Its wrapped Block List isn't set.</p>
+    }
+    else
+    {
+        @await Html.GetBlockListHtmlAsync(Model.Content.Blocks)
+    }
+</div>

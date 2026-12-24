@@ -52,6 +52,15 @@ public class DemoSiteSeeder(
     private const string CalloutElementTypeAlias = "optionalityDemoCallout";
     private const string RichTextBlocksDataTypeName = "Optionality Demo Rich Text with blocks";
     private const string RichTextBlocksAlias = "richTextWithBlocks";
+    private const string SectionElementTypeAlias = "optionalityDemoSection";
+    private static readonly Guid SectionAreaKey = new("4f1d7c0e-8a35-4c55-9a8e-2b6f0d3c9e71");
+
+    /// <summary>The blocks pages besides "Blocks demo", one for each other state of the wrapped editors: name and whether they're set.</summary>
+    private static readonly (string Name, bool HasValue)[] BlocksStatePages =
+    [
+        ("Blocks demo: set to nothing", true),
+        ("Blocks demo: not set", false),
+    ];
     private const string TreepickerDataTypeName = "Multinode Treepicker";
     private const string SingleNodeTreepickerDataTypeName = "Single Node Treepicker";
 
@@ -158,6 +167,19 @@ public class DemoSiteSeeder(
         catch (Exception ex)
         {
             logger.LogError(ex, "Couldn't add Rich Text with blocks to the Optionality blocks demo");
+        }
+
+        try
+        {
+            if (contentTypeService.Get(BlocksDocumentTypeAlias) is { } blocksType)
+            {
+                await AddGridSectionAsync(blocksType);
+                await CreateBlocksStatePagesAsync(blocksType);
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Couldn't add the Block Grid section or the set to nothing and not set pages to the Optionality blocks demo");
         }
     }
 
@@ -858,6 +880,148 @@ public class DemoSiteSeeder(
             {
                 contentService.Publish(page, ["*"]);
             }
+        }
+    }
+
+    /// <summary>
+    /// Adds a section block with an area to the wrapped Block Grid, if it isn't there yet, and puts a section
+    /// holding a text block at the top of the "Blocks demo" page's grid, to show areas being rendered. As for
+    /// the rich text, the page is only published again if what's published is the whole page.
+    /// </summary>
+    private async Task AddGridSectionAsync(IContentType blocksType)
+    {
+        if (contentTypeService.Get(SectionElementTypeAlias) is not null)
+        {
+            return;
+        }
+
+        IDataType[] dataTypes = (await dataTypeService.GetAllAsync()).ToArray();
+        IDataType? grid = dataTypes.FirstOrDefault(d => d.Name == BlockEditors[2].DataType);
+        IDataType? textstring = dataTypes.FirstOrDefault(d => d.Name == "Textstring");
+        if (grid is null || textstring is null)
+        {
+            logger.LogWarning("Skipped the Block Grid section in the blocks demo, as its Block Grid or the built-in Textstring Data Type is missing");
+            return;
+        }
+
+        var section = new ContentType(shortStringHelper, UmbracoConstants.System.Root)
+        {
+            Alias = SectionElementTypeAlias,
+            Name = "Optionality Demo Section",
+            Icon = "icon-layout",
+            IsElement = true,
+        };
+        section.AddPropertyType(new PropertyType(shortStringHelper, textstring, "heading") { Name = "Heading" }, "content", "Content");
+        Check(await contentTypeService.CreateAsync(section, User), "section element type");
+
+        // Added to the Block Grid's block types, keeping any changes made to it in the backoffice.
+        JsonObject configuration = JsonSerializer.SerializeToNode(grid.ConfigurationData)!.AsObject();
+        JsonArray blocks = configuration["blocks"] as JsonArray ?? [];
+        blocks.Add(new JsonObject
+        {
+            ["contentElementTypeKey"] = section.Key,
+            ["label"] = "${ heading }",
+            ["allowAtRoot"] = true,
+            ["allowInAreas"] = false,
+            ["areaGridColumns"] = 12,
+            ["areas"] = new JsonArray(new JsonObject
+            {
+                ["key"] = SectionAreaKey,
+                ["alias"] = "main",
+                ["columnSpan"] = 12,
+                ["rowSpan"] = 1,
+            }),
+        });
+        configuration["blocks"] = blocks;
+        grid.ConfigurationData = JsonSerializer.Deserialize<Dictionary<string, object>>(configuration.ToJsonString())!;
+        Check(await dataTypeService.UpdateAsync(grid, User), BlockEditors[2].DataType);
+        logger.LogInformation("Added a section block with an area to the Optionality blocks demo's Block Grid");
+
+        IContent? page = contentService.GetPagedOfType(blocksType.Id, 0, 10, out _, null).FirstOrDefault(c => c.Name == "Blocks demo");
+        if (page is null
+            || contentTypeService.Get(BlockElementTypeAlias) is not { } text
+            || contentTypeService.Get(QuoteElementTypeAlias) is not { } quote)
+        {
+            return;
+        }
+
+        bool publish = page.Published && !page.Edited;
+        page.SetValue("blockGrid", Envelope(true, GridWithSection(section.Key, text.Key, quote.Key), grid.Key));
+        contentService.Save(page);
+        if (publish)
+        {
+            contentService.Publish(page, ["*"]);
+        }
+    }
+
+    /// <summary>A Block Grid value: a section across the grid, with a text block in its area, then a quote block.</summary>
+    private static JsonObject GridWithSection(Guid sectionKey, Guid textKey, Guid quoteKey)
+    {
+        Guid sectionBlock = Guid.NewGuid(), textBlock = Guid.NewGuid(), quoteBlock = Guid.NewGuid();
+        JsonObject Item(Guid key, JsonArray? areas = null) => new()
+        {
+            ["contentKey"] = key,
+            ["columnSpan"] = 12,
+            ["rowSpan"] = 1,
+            ["areas"] = areas ?? [],
+        };
+        JsonObject Content(Guid key, Guid typeKey, params (string Alias, string Value)[] values) => new()
+        {
+            ["key"] = key,
+            ["contentTypeKey"] = typeKey,
+            ["values"] = new JsonArray(values.Select(v => (JsonNode)new JsonObject { ["alias"] = v.Alias, ["value"] = v.Value }).ToArray()),
+        };
+
+        Guid[] keys = [sectionBlock, textBlock, quoteBlock];
+        return new JsonObject
+        {
+            ["layout"] = new JsonObject
+            {
+                [UmbracoConstants.PropertyEditors.Aliases.BlockGrid] = new JsonArray(
+                    Item(sectionBlock, [new JsonObject { ["key"] = SectionAreaKey, ["items"] = new JsonArray(Item(textBlock)) }]),
+                    Item(quoteBlock)),
+            },
+            ["contentData"] = new JsonArray(
+                Content(sectionBlock, sectionKey, ("heading", "A section with an area")),
+                Content(textBlock, textKey, ("text", "A text block in the section's area")),
+                Content(quoteBlock, quoteKey, ("quote", "A quote block in a grid"), ("author", "Hedy"))),
+            ["settingsData"] = new JsonArray(),
+            ["expose"] = new JsonArray(keys.Select(k => (JsonNode)new JsonObject { ["contentKey"] = k, ["culture"] = null, ["segment"] = null }).ToArray()),
+        };
+    }
+
+    /// <summary>
+    /// Pages beside "Blocks demo" whose wrapped editors are all set to nothing, or all not set, if they
+    /// aren't there yet. The editors that aren't wrapped are left empty.
+    /// </summary>
+    private async Task CreateBlocksStatePagesAsync(IContentType blocksType)
+    {
+        IContent? home = contentService.GetRootContent().FirstOrDefault(c => c.ContentType.Alias == DocumentTypeAlias);
+        if (home is null)
+        {
+            return;
+        }
+
+        string[] existing = contentService.GetPagedOfType(blocksType.Id, 0, 100, out _, null).Select(c => c.Name ?? string.Empty).ToArray();
+        foreach ((string name, bool hasValue) in BlocksStatePages)
+        {
+            if (existing.Contains(name))
+            {
+                continue;
+            }
+
+            IContent page = contentService.Create(name, home.Id, blocksType);
+            foreach (IPropertyType propertyType in blocksType.PropertyTypes)
+            {
+                if (await dataTypeService.GetAsync(propertyType.DataTypeKey) is { ConfigurationObject: OptionalityConfiguration { InnerDataTypeKey: Guid innerKey } })
+                {
+                    page.SetValue(propertyType.Alias, Envelope(hasValue, null, innerKey));
+                }
+            }
+
+            contentService.Save(page);
+            contentService.Publish(page, ["*"]);
+            logger.LogInformation("Created the Optionality blocks demo page {Name}", name);
         }
     }
 

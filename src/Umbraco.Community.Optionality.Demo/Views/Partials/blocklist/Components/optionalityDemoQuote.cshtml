@@ -1,0 +1,9 @@
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage<Umbraco.Cms.Core.Models.Blocks.BlockListItem<OptionalityDemoQuote>>
+@* A quote block, with its Models Builder model. Single Blocks use this too. *@
+<blockquote class="block quote-block">
+    <p>@Model.Content.Quote</p>
+    @if (!string.IsNullOrEmpty(Model.Content.Author))
+    {
+        <footer>@Model.Content.Author</footer>
+    }
+</blockquote>

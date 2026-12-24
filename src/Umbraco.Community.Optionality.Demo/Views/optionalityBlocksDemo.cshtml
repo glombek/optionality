@@ -1,32 +1,45 @@
 ﻿@using Umbraco.Cms.Core.Models.Blocks
 @using Umbraco.Cms.Core.Strings
 @using Umbraco.Community.Optionality.PropertyEditors
-@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage<OptionalityBlocksDemo>
 @{
     Layout = null;
     string[] aliases = ["blockListTwoTypes", "blockListInline", "blockGrid", "singleBlock", "blockListNotWrapped", "blockListNested"];
+    IPublishedContent[] blocksPages = Model.Parent<IPublishedContent>()?.Children<OptionalityBlocksDemo>()?.ToArray<IPublishedContent>() ?? [Model];
 }
 @functions {
-    // Not set is null. A Single Block is an Optional<T>, as it has no empty value.
-    private static string Describe(object? value) => value switch
+    // Not set is null. Block Lists and Block Grids are Umbraco's empty model when set to nothing, and a
+    // Single Block, which has no empty value, is an Optional<BlockListItem> with no value.
+    private static string State(object? value) => value switch
     {
-        null => "null",
-        Optional<BlockListItem> { Value: null } => "set to nothing",
-        Optional<BlockListItem> { Value: { } item } => Describe(item),
-        IEnumerable<IBlockReference<IPublishedElement, IPublishedElement>> blocks when !blocks.Any() => "set to nothing (no blocks)",
-        IEnumerable<IBlockReference<IPublishedElement, IPublishedElement>> blocks => string.Join("; ", blocks.Select(Describe)),
-        IBlockReference<IPublishedElement, IPublishedElement> block => $"{block.Content.ContentType.Alias}: "
-            + string.Join(", ", block.Content.Properties.Select(p => $"{p.Alias} = {DescribeField(p.GetValue())}")),
-        _ => value.ToString() ?? string.Empty,
+        null => "Not set",
+        BlockListModel list when ReferenceEquals(list, BlockListModel.Empty) => "Set to nothing: BlockListModel.Empty",
+        BlockGridModel grid when ReferenceEquals(grid, BlockGridModel.Empty) => "Set to nothing: BlockGridModel.Empty",
+        IEnumerable<IBlockReference<IPublishedElement, IPublishedElement>> blocks when !blocks.Any() => "Set to nothing (no blocks)",
+        Optional<BlockListItem> { Value: null } => "Set to nothing: an Optional<BlockListItem> with no value",
+        IEnumerable<IBlockReference<IPublishedElement, IPublishedElement>> blocks => $"Set: {blocks.Count()} block(s) at the top level",
+        Optional<BlockListItem> => "Set: one block",
+        _ => "Set",
     };
 
-    // A block's field: text in quotes, and blocks (e.g. a wrapped Block List in a block) in brackets.
-    private static string DescribeField(object? value) => value switch
+    // Each block's content model, including blocks in a grid's areas, to show they're the element types' Models Builder models.
+    private static string Models(object? value) => value switch
     {
-        null => "null",
-        IEnumerable<IBlockReference<IPublishedElement, IPublishedElement>> => $"[{Describe(value)}]",
-        _ => $"\"{value}\"",
+        BlockGridModel grid => Describe(Flatten(grid)),
+        IEnumerable<IBlockReference<IPublishedElement, IPublishedElement>> blocks => Describe(blocks),
+        Optional<BlockListItem> { Value: { } item } => Describe([item]),
+        _ => string.Empty,
     };
+
+    private static string Describe(IEnumerable<IBlockReference<IPublishedElement, IPublishedElement>> blocks) =>
+        blocks.Any() ? "Block models: " + string.Join(", ", blocks.Select(b => b.Content.GetType().Name)) : string.Empty;
+
+    private static IEnumerable<BlockGridItem> Flatten(IEnumerable<BlockGridItem> items) =>
+        items.SelectMany(i => new[] { i }.Concat(Flatten(i.Areas.SelectMany(a => a))));
+
+    private static string TypeName(Type? type) => type is null ? string.Empty
+        : type.IsGenericType ? $"{type.Name[..type.Name.IndexOf('`')]}<{string.Join(", ", type.GetGenericArguments().Select(TypeName))}>"
+        : type.Name;
 }
 <!doctype html>
 <html lang="en">
@@ -44,39 +57,80 @@
         .rich-text { border: 1px solid #e0e0e0; border-radius: 4px; padding: 0 1rem; }
         .callout { background: #fff6dd; border-left: 4px solid #f5c142; padding: .5rem 1rem; }
         .callout p { margin: .25rem 0 0; }
+        nav ul { list-style: none; padding: 0; display: flex; gap: 1.5rem; }
+        nav [aria-current] { font-weight: bold; }
+        section.property { border-top: 1px solid #e0e0e0; padding: .5rem 0 1rem; }
+        section.property h2 { font-size: 1.1rem; margin: .5rem 0 .25rem; }
+        .state { font-weight: 600; }
+        .models { color: #666; font-size: .85em; font-family: monospace; }
+        .output { border: 1px dashed #c8c8d0; border-radius: 4px; padding: .5rem 1rem; margin-top: .5rem; }
+        .block { margin: .5rem 0; }
+        .text-block { background: #eef2ff; padding: .5rem .75rem; border-radius: 3px; }
+        .quote-block { border-left: 4px solid #1b264f; margin-left: 0; padding: .25rem 1rem; }
+        .quote-block p { margin: 0; font-style: italic; }
+        .quote-block footer::before { content: "— "; }
+        .nested-block { border: 1px solid #e0e0e0; padding: 0 .75rem; border-radius: 3px; }
+        .section-block { background: #f6f6f9; padding: .5rem .75rem; border-radius: 3px; }
+        .section-block h3 { margin: 0 0 .25rem; font-size: 1rem; }
+        .umb-block-grid__layout-container, .umb-block-grid__area-container { display: grid; gap: .5rem; grid-template-columns: repeat(var(--umb-block-grid--grid-columns, 12), minmax(0, 1fr)); }
+        .umb-block-grid__area-container { grid-template-columns: repeat(var(--umb-block-grid--area-grid-columns, 12), minmax(0, 1fr)); }
+        .umb-block-grid__layout-item { grid-column-end: span var(--umb-block-grid--item-column-span, 12); }
+        .umb-block-grid__area { grid-column-end: span var(--umb-block-grid--area-column-span, 12); border: 1px dotted #999; padding: 0 .5rem; }
     </style>
 </head>
 <body>
     <h1>@Model.Name</h1>
-    <p>Block editors wrapped in Optionality. Each row lists the blocks in order, with their values.</p>
-    <table>
-        <thead>
-            <tr><th>Property</th><th>Set</th><th>Blocks</th></tr>
-        </thead>
-        <tbody>
-            @foreach (string alias in aliases)
+    <p>
+        Block editors wrapped in Optionality, rendered with their partial views in <code>Views/Partials/blocklist</code>,
+        <code>blockgrid</code> and <code>singleblock</code>, from the Models Builder model's typed properties. Each block's
+        partial view gets its element type's model, such as <code>BlockListItem&lt;OptionalityDemoQuote&gt;</code>.
+    </p>
+    <nav>
+        <ul>
+            @foreach (IPublishedContent blocksPage in blocksPages)
             {
-                object? value = Model.Value(alias);
-                <tr>
-                    <td>
-                        <code>@alias</code>
-                        <div class="type">@(Model.ContentType.GetPropertyType(alias)?.ModelClrType.Name)</div>
-                    </td>
-                    <td>@(value is not null)</td>
-                    <td>
-                        @if (value is null)
-                        {
-                            <span class="none">No value</span>
-                        }
-                        else
-                        {
-                            @Describe(value)
-                        }
-                    </td>
-                </tr>
+                <li><a href="@blocksPage.Url()" aria-current="@(blocksPage.Key == Model.Key ? "page" : null)">@blocksPage.Name</a></li>
             }
-        </tbody>
-    </table>
+        </ul>
+    </nav>
+    @foreach (string alias in aliases)
+    {
+        IPublishedPropertyType? propertyType = Model.ContentType.GetPropertyType(alias);
+        // The Models Builder model's property, e.g. Model.BlockGrid, which is what Value() returns too.
+        object? value = alias switch
+        {
+            "blockListTwoTypes" => Model.BlockListTwoTypes,
+            "blockListInline" => Model.BlockListInline,
+            "blockGrid" => Model.BlockGrid,
+            "singleBlock" => Model.SingleBlock,
+            "blockListNotWrapped" => Model.BlockListNotWrapped,
+            "blockListNested" => Model.BlockListNested,
+            _ => Model.Value(alias),
+        };
+        <section class="property">
+            <h2>@(propertyType?.DataType.EditorAlias == global::Umbraco.Community.Optionality.Constants.PropertyEditors.OptionalityAlias ? "Wrapped" : "Not wrapped"): <code>@alias</code></h2>
+            <div class="type">@TypeName(propertyType?.ModelClrType)</div>
+            <div class="state">@State(value)</div>
+            <div class="models">@Models(value)</div>
+            @if (value is not null && !State(value).StartsWith("Set to nothing"))
+            {
+                <div class="output">
+                    @switch (value)
+                    {
+                        case BlockGridModel grid:
+                            @await Html.GetBlockGridHtmlAsync(grid)
+                            break;
+                        case BlockListModel list:
+                            @await Html.GetBlockListHtmlAsync(list)
+                            break;
+                        case Optional<BlockListItem> single:
+                            @await Html.GetBlockHtmlAsync(single.Value)
+                            break;
+                    }
+                </div>
+            }
+        </section>
+    }
     @{
         // Rich text, as IHtmlEncodedString?: null when not set. Its blocks are rendered by
         // Views/Partials/richtext/Components/optionalityDemoCallout.cshtml, as they are unwrapped.
