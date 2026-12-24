@@ -9,8 +9,17 @@
 }
 @functions {
     // Not set is null. Block Lists and Block Grids are Umbraco's empty model when set to nothing, and a
-    // Single Block, which has no empty value, is an Optional<BlockListItem> with no value.
-    private static string State(object? value) => value switch
+    // Single Block, which has no empty value, is an Optional<BlockListItem> with no value. An editor that
+    // isn't wrapped has no "not set": it's Umbraco's empty model when it has no blocks.
+    private static string State(object? value, bool wrapped) => wrapped ? WrappedState(value) : value switch
+    {
+        BlockListModel list when ReferenceEquals(list, BlockListModel.Empty) => "Empty: BlockListModel.Empty",
+        IEnumerable<IBlockReference<IPublishedElement, IPublishedElement>> blocks when !blocks.Any() => "Empty (no blocks)",
+        IEnumerable<IBlockReference<IPublishedElement, IPublishedElement>> blocks => $"{blocks.Count()} block(s) at the top level",
+        _ => value?.ToString() ?? "null",
+    };
+
+    private static string WrappedState(object? value) => value switch
     {
         null => "Not set",
         BlockListModel list when ReferenceEquals(list, BlockListModel.Empty) => "Set to nothing: BlockListModel.Empty",
@@ -96,6 +105,7 @@
     @foreach (string alias in aliases)
     {
         IPublishedPropertyType? propertyType = Model.ContentType.GetPropertyType(alias);
+        bool wrapped = propertyType?.DataType.EditorAlias == global::Umbraco.Community.Optionality.Constants.PropertyEditors.OptionalityAlias;
         // The Models Builder model's property, e.g. Model.BlockGrid, which is what Value() returns too.
         object? value = alias switch
         {
@@ -108,11 +118,11 @@
             _ => Model.Value(alias),
         };
         <section class="property">
-            <h2>@(propertyType?.DataType.EditorAlias == global::Umbraco.Community.Optionality.Constants.PropertyEditors.OptionalityAlias ? "Wrapped" : "Not wrapped"): <code>@alias</code></h2>
+            <h2>@(wrapped ? "Wrapped" : "Not wrapped"): <code>@alias</code></h2>
             <div class="type">@TypeName(propertyType?.ModelClrType)</div>
-            <div class="state">@State(value)</div>
+            <div class="state">@State(value, wrapped)</div>
             <div class="models">@Models(value)</div>
-            @if (value is not null && !State(value).StartsWith("Set to nothing"))
+            @if (value is IEnumerable<IBlockReference<IPublishedElement, IPublishedElement>> blocks ? blocks.Any() : value is Optional<BlockListItem> { Value: not null })
             {
                 <div class="output">
                     @switch (value)
